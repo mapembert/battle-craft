@@ -2,6 +2,9 @@
   "_doc": ". ground, # cliff, S start position (seat order is reading order), o ore seam, w oil well",
   "name": "Four Furnaces",
   "desc": "A big square map with a base in each corner, and ore along every edge. For up to 4.",
+  "air": "embers",
+  "dark": 0.48,
+  "tint": "#16060a",
   "tiles": [
     "################################################################################################",
     "#..............................................................................................#",

@@ -11,14 +11,14 @@ const { Game } = require('../../sim.js');
 const PORT = 3301, data = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-'));
 let fail = 0;
 const ok = (c, msg) => { if (!c) fail++; console.log((c ? '  ok   ' : '  FAIL ') + msg); };
-const PARTS = ['move', 'fight', 'economy', 'build', 'follow', 'gaps', 'upgrade', 'tech', 'fog', 'bunker', 'silo', 'lifter', 'bots', 'siege', 'server', 'watch'], asked = process.argv.slice(2), want = (k) => !asked.length || asked.includes(k); // node tools/sims/smoke.js bunker silo: only those parts
+const PARTS = ['move', 'fight', 'economy', 'build', 'follow', 'gaps', 'upgrade', 'tech', 'fog', 'bunker', 'silo', 'lifter', 'bots', 'siege', 'teams', 'server', 'rejoin', 'watch'], asked = process.argv.slice(2), want = (k) => !asked.length || asked.includes(k); // node tools/sims/smoke.js bunker silo: only those parts
 for (const k of asked) if (!PARTS.includes(k)) { console.error(`No part called ${k}. There are: ${PARTS.join(', ')}`); process.exit(1); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function player(name) {
+function player(name, more = {}) {
   const ws = new WebSocket('ws://127.0.0.1:' + PORT), got = [];
   ws.on('message', (d) => got.push(JSON.parse(d)));
-  ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', name })));
+  ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', name, ...more })));
   return { ws, got, send: (o) => ws.send(JSON.stringify(o)),
     async wait(t, test = () => true) { for (let i = 0; i < 150; i++) { const m = got.find((x) => x.t === t && test(x)); if (m) return m; await sleep(20); } throw new Error(`${name}: no "${t}" message`); } };
 }
@@ -187,8 +187,21 @@ function player(name) {
     { const g = new Game(C, 'proving-ground', [1, 2, 3].map((id) => ({ id })), { units: { rifle: 2 } }); g.hurt(g.blds[1], 9999, g.units[0]); g.step(); ok(!g.over && g.seats[1].out && !g.units.some((u) => u.seat === 1), 'with three players, losing one goes on'); g.hurt(g.blds.find((b) => b.seat === 2), 9999, g.units[0]); g.step(); ok(g.over, 'until one is left'); const one = new Game(C, 'proving-ground', [{ id: 1 }], {}); run(one, 2); ok(!one.over, 'playing alone never ends'); } }
   }
 
-  if (want('server') || want('watch')) {
-  const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '../..'), env: { ...process.env, PORT, BC_DATA: data }, stdio: ['ignore', 'pipe', 'inherit'] });
+  // teams: allies share what they see, don't hurt each other, start side by side and win together
+  if (want('teams')) {
+    const four = [0, 1, 0, 1].map((team, i) => ({ id: i + 1, name: 'P' + i, team })), g = new Game(C, 'four-furnaces', four, { fog: true, units: { rifle: 2, tank: 1, repair: 1 } }), hq = (s) => g.blds.find((b) => b.seat === s && b.kind === 'hq'), d = (a, b) => Math.hypot(hq(a).x - hq(b).x, hq(a).y - hq(b).y), of = (s, k) => g.units.find((u) => u.seat === s && g.kinds[u.kind] === k);
+    ok(d(0, 2) < d(0, 1) + 1 && d(0, 2) < d(0, 3) && d(1, 3) < d(1, 2) && new Set(g.seats.map((s) => s.start)).size === 4, 'team mates start next to each other');
+    run(g, 0.5); const see = (id) => g.view(id, g.snapshot()).u; ok(see(1).some((q) => q[2] === 2) && !see(1).some((q) => q[2] % 2) && g.sites(1).b.some((q) => q[2] === 2) && !g.known, 'allies see each other, not the enemy');
+    const a = of(0, 'rifle'), t = of(2, 'tank'); [t.x, t.y] = [a.x + 30, a.y]; t.hp = t.max - 40; for (const u of g.units) if (u.seat === 0) u.order = null; g.command(1, { k: 'attack', ids: [a.id], foe: t.id }); g.command(1, { k: 'attack', ids: [of(0, 'repair').id], foe: t.id }); run(g, 12); ok(t.hp === t.max && !a.foe, "an ally can't be attacked, but can be mended");
+    const e = of(1, 'rifle'); [e.x, e.y] = [t.x + 40, t.y]; run(g, 6); ok(e.hp <= 0 || !g.units.includes(e), 'an enemy next to them is shot');
+    g.command(1, { k: 'ping', pts: [[300, 200]] }); g.command(1, { k: 'ping', pts: [[310, 200]] }); g.command(1, { k: 'ping', pts: [['x', null]] }); const s = g.snapshot(), got = (id) => g.view(id, s).fx.filter((q) => q[0] === 'p').length; ok(got(1) === 1 && got(3) === 1 && got(2) === 0 && got(4) === 0, 'a shown place reaches the team only, one at a time');
+    g.hurt(hq(0), 1e5, of(1, 'tank')); g.step(); ok(g.seats[0].out && !g.over && !g.view(1, g.snapshot()).u.some((q) => q[2] === 1 && !g.seen(g.units.find((u) => u.id === q[0]), 2)), "one lost base doesn't end it, and the loser still sees only what the team sees");
+    g.hurt(hq(1), 1e5, t); g.step(); ok(!g.over, 'the other team has a base left'); g.hurt(hq(3), 1e5, t); g.step(); const v = g.fx.find((q) => q[0] === 'v'); ok(g.over && v && v[2] === 2, 'the last team standing wins');
+    const { Bot } = require('../../ai.js'), h = new Game(C, 'four-furnaces', four, { fog: true }), bs = four.slice(1).map((p) => new Bot(h, p.id, 'medium')); let foul = 0; const hurt = h.hurt.bind(h); h.hurt = (f, n, by) => { if (h.ally(f.seat, by.seat)) foul++; hurt(f, n, by); }; for (let i = 0; i < 9 * 60 * SH.TICK && !h.over; i++) { h.step(); for (const b of bs) b.step(); h.fx = []; } ok(!foul && h.seats[1].stat.kills + h.seats[3].stat.kills + h.seats[2].stat.kills > 5, `computer players fight the other team only (${h.seats.map((s) => s.stat.kills).join('/')} destroyed)`);
+  }
+
+  if (want('server') || want('watch') || want('rejoin')) {
+  const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '../..'), env: { ...process.env, PORT, BC_DATA: data, BC_WAIT: 2 }, stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     await Promise.race([new Promise((r) => srv.stdout.once('data', r)), new Promise((_, no) => srv.once('exit', () => no(new Error('test server did not start (is 3301 in use?)'))))]);
     const get = async (u) => (await fetch(`http://127.0.0.1:${PORT}${u}`)).status;
@@ -196,6 +209,16 @@ function player(name) {
     ok(await get('/%') === 400 && await get('/..%2fserver.js') === 403, 'bad and outside paths are refused');
     const a = player('Ann'), b = player('Bob'); await a.wait('welcome'); await b.wait('welcome');
     if (want('watch')) { const w = player('Watcher'); await w.wait('welcome'); w.send({ t: 'test', k: 'watch' }); const t0 = Date.now(); let made = [0, 0]; while (Math.min(...made) < 11 && Date.now() - t0 < 25000) { const m = w.got.filter((q) => q.t === 's').pop(); if (m) made = [0, 1].map((s) => m.u.filter((q) => q[2] === s).length); await new Promise((r) => setTimeout(r, 200)); } ok(Math.min(...made) >= 11, `both sides build in Watch the computer on the real server (blue ${made[0]}, red ${made[1]} robots)`); w.ws.close(); }
+    if (want('rejoin')) {
+      const c = player('Cara'), d = player('Dov'), hi = await c.wait('welcome'), hd = await d.wait('welcome'); c.send({ t: 'create' }); const { code } = await c.wait('lobby'); d.send({ t: 'join', code }); const l = await c.wait('lobby', (m) => m.players.length === 2); ok(l.players[0].team !== l.players[1].team, 'everybody begins on their own team');
+      d.send({ t: 'team', id: hi.id, team: 3 }); d.send({ t: 'team', id: hd.id, team: l.players[0].team }); await c.wait('lobby', (m) => m.players.length === 2 && m.players[1].team === m.players[0].team && m.players[0].team !== 3); c.send({ t: 'start' }); await c.wait('err', (m) => /same team/.test(m.msg)); ok(!c.got.some((m) => m.t === 'start'), 'you can change your own team only, and one team alone cannot start');
+      c.send({ t: 'team', id: hd.id, team: 2 }); await c.wait('lobby', (m) => m.players.length === 2 && m.players[1].team === 2); c.send({ t: 'start' }); await c.wait('start'); await d.wait('e');
+      const back = async (name, was, token) => { const p = player(name, { was, token }), w = await p.wait('welcome'); return { p, w }; };
+      d.ws.terminate(); await c.wait('note', (m) => /lost the connection/.test(m.msg)); const x = await back('Dov', 0, 'not-the-token'); ok(!x.w.back && x.w.id !== hd.id, 'a stranger is not let in'); x.p.ws.close();
+      const y = await back('Dov', hd.id, hd.token), st = await y.p.wait('start'); ok(y.w.back && y.w.id === hd.id && st.back && !!(await y.p.wait('e')) && !!(await y.p.wait('b')), 'a lost player comes back to the same game'); await c.wait('note', (m) => /is back/.test(m.msg));
+      const z = await back('Dov', hd.id, hd.token); await y.p.wait('moved'); ok(z.w.back, 'a dead connection is replaced by the new one'); const two = await back('Dov', 0, hd.token); ok(!two.w.back, "a second tab doesn't take the first one's place"); two.p.ws.close();
+      c.ws.terminate(); z.p.ws.terminate(); await sleep(2600); const q = await back('Cara', hi.id, hi.token); ok(q.w.back, 'the game waits while nobody is there'); await q.p.wait('note', (m) => /did not come back/.test(m.msg)); ok(true, 'after a while the missing player is out'); q.p.send({ t: 'leave' }); await q.p.wait('left'); q.p.ws.close();
+    }
     if (want('server')) {
     a.ws.send('null'); a.send({ t: 'create' }); const lob = await a.wait('lobby');
     b.send({ t: 'join', code: lob.code }); await a.wait('lobby', (m) => m.players.length === 2);

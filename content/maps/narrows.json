@@ -2,6 +2,9 @@
   "_doc": ". ground, # cliff, S start position (seat order is reading order), o ore seam, w oil well",
   "name": "The Narrows",
   "desc": "A long map with tight passages, and two walled pockets of ore and oil that only a Lifter can reach. For 2.",
+  "air": "rain",
+  "dark": 0.5,
+  "tint": "#060c1e",
   "tiles": [
     "########################################################################################################",
     "#.......................###.........................#........................###.......................#",

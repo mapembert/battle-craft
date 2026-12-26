@@ -15,16 +15,17 @@ let pan = null; // middle-mouse drag
 
 // ---------- network ----------
 const send = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+let moved = false; // this game went on in another tab
 function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
-  ws.onopen = () => { toast(''); send({ t: 'hello', token: localStorage.getItem('bc_token'), name: $('name').value }); };
+  ws.onopen = () => { toast(''); send({ t: 'hello', token: localStorage.getItem('bc_token'), name: $('name').value, was: +sessionStorage.getItem('bc_was') || 0, fresh: !!TEST }); };
   ws.onmessage = (ev) => onMsg(JSON.parse(ev.data));
-  ws.onclose = () => { show('menu'); toast('Lost the server. Reconnecting...', true); setTimeout(connect, 1500); };
+  ws.onclose = () => { if (moved) return; if (screen !== 'game') show('menu'); /* a game stays on screen: the server keeps the place */ toast('Lost the server. Reconnecting...', true); setTimeout(connect, 1500); };
 }
 function onMsg(m) {
   switch (m.t) {
     case 'welcome':
-      myId = m.id; localStorage.setItem('bc_token', m.token); $('name').value = m.name;
+      myId = m.id; sessionStorage.setItem('bc_was', m.id); if (screen === 'game' && !m.back && !TEST) { show('menu'); toast('That game is over'); } localStorage.setItem('bc_token', m.token); $('name').value = m.name;
       if (TEST) send({ t: 'test', k: TEST });
       break;
     case 'lobby': renderLobby(m); show('lobby'); break;
@@ -34,13 +35,15 @@ function onMsg(m) {
     case 'e': eco = m; showEco(); break;
     case 'o': for (const r of m.o) if (r.length > 1) routes.set(r[0], { no: r[1], patrol: r[2] === 1, fight: r[2] === 2, pts: r[3], lead: r[4] }); else routes.delete(r[0]); break;
     case 'left': show('menu'); break;
+    case 'note': toast(m.msg, false, m.good); SFX.play(m.good ? 'ready' : 'no'); break;
+    case 'moved': moved = true; show('menu'); toast('The game went on in another tab. Refresh to use this one', true); break;
     case 'err': toast(m.msg); SFX.play('no'); break;
   }
 }
 
 // ---------- menu and lobby ----------
 function show(s) {
-  screen = s; volume(false); if (s === 'game') MUSIC.start(); else MUSIC.stop(); $('menu').classList.toggle('hidden', s !== 'menu' || !FRONT.entered); $('lobby').classList.toggle('hidden', s !== 'lobby'); for (const id of ['bar', 'res']) $(id).classList.toggle('hidden', s !== 'game');
+  screen = s; volume(false); if (s === 'game') { ARCADE.stop(); MUSIC.start(); } else { MUSIC.stop(); if (!TEST) ARCADE.start(); } $('bTune').classList.toggle('hidden', s === 'game'); $('menu').classList.toggle('hidden', s !== 'menu' || !FRONT.entered); $('lobby').classList.toggle('hidden', s !== 'lobby'); for (const id of ['bar', 'res']) $(id).classList.toggle('hidden', s !== 'game');
   $('end').classList.add('hidden'); if (s !== 'game') { game = null; snap = null; }
 }
 let toastT = 0;
@@ -49,7 +52,7 @@ function renderLobby(m) {
   $('roomcode').textContent = m.code;
   const boss = m.host === myId, map = m.maps.find((x) => x.id === m.map);
   $('players').replaceChildren(...m.players.map((p, i) => {
-    const li = document.createElement('li'); li.style.color = S.COLORS[i]; li.append('\u25a0 ' + p.name + (p.id === m.host ? ' (host)' : '')); if (p.bot == null) return li;
+    const li = document.createElement('li'); li.style.color = S.COLORS[i]; li.append('\u25a0 ' + p.name + (p.id === m.host ? ' (host)' : '')); const side = document.createElement('select'); side.className = 'team'; side.append(...[0, 1, 2, 3].map((k) => new Option('Team ' + (k + 1), k, false, k === p.team))); side.setAttribute('aria-label', 'Team of ' + p.name); side.disabled = !boss && p.id !== myId; side.onchange = () => send({ t: 'team', id: p.id, team: +side.value }); li.append(side); if (p.bot == null) return li;
     const l = document.createElement('select'), x = document.createElement('button'); l.append(...m.levels.map(([k, name]) => new Option(name + ' computer', k, false, k === p.level))); l.setAttribute('aria-label', 'Level of ' + p.name); l.disabled = !boss; l.onchange = () => send({ t: 'bot', i: p.bot, level: l.value }); li.append(l);
     if (boss) { x.textContent = 'Remove'; x.onclick = () => send({ t: 'bot', i: p.bot, out: true }); li.append(x); } return li;
   }));
@@ -66,16 +69,16 @@ $('map').onchange = () => send({ t: 'map', map: $('map').value });
 $('bStart').onclick = () => send({ t: 'start' });
 $('bEndWatch').onclick = () => $('end').classList.add('hidden');
 $('bLeave').onclick = $('bQuit').onclick = $('bEndLeave').onclick = () => { if (TEST) location.href = '/test'; else send({ t: 'leave' }); };
-MUSIC.sliders($('vol')); const volume = (on) => { $('vol').classList.toggle('hidden', !on); $('bSound').setAttribute('aria-expanded', on); }; $('bSound').onclick = () => volume($('vol').classList.contains('hidden')); addEventListener('pointerdown', (e) => { if (!e.target.closest('#vol, #bSound')) volume(false); });
+MUSIC.sliders($('vol')); ARCADE.chooser($('vol')); CANDY.switches($('vol')); const volume = (on) => { $('vol').classList.toggle('hidden', !on); $('vol').classList.toggle('low', screen !== 'game'); $('bSound').setAttribute('aria-expanded', on); }; $('bSound').onclick = $('bTune').onclick = () => volume($('vol').classList.contains('hidden')); addEventListener('pointerdown', (e) => { if (!e.target.closest('#vol, #bSound, #bTune')) volume(false); });
 addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') SFX.play('click'); });
 
 // ---------- the map ----------
 function begin(m) {
-  game = m; grid = S.parseMap(m.map); snap = null; snaps = []; units = []; routes.clear(); groups = {}; aims.clear(); marks.length = wrecks.length = events.length = 0; shots.clear(); fx.clear(); ruins.length = 0; alarm = { t: -1e9 }; pick = null; eco = null; sites = m.nodes; laying = ''; box = null; order = null; aiming = ''; kinds = Object.keys(m.units); items = [...kinds, ...Object.keys(m.rules.research.list), 'missile']; dooms.length = 0; fogStart(); hideCard(); $('end').classList.add('hidden');
+  game = m; grid = S.parseMap(m.map); snap = null; snaps = []; units = []; routes.clear(); groups = {}; aims.clear(); marks.length = wrecks.length = events.length = 0; shots.clear(); fx.clear(); CANDY.clear(); loads.clear(); ruins.length = 0; alarm = { t: -1e9 }; pick = null; eco = null; sites = m.nodes; laying = ''; box = null; order = null; aiming = ''; kinds = Object.keys(m.units); items = [...kinds, ...Object.keys(m.rules.research.list), 'missile']; dooms.length = pings.length = 0; fallen = new Set(m.seats.filter((s) => s.out).map((s) => s.seat)); fogStart(m.back); hideCard(); $('end').classList.add('hidden');
   ground = TERRAIN.map(grid, T);
   show('game'); resize(); mini.width = grid.w * 2; mini.height = grid.h * 2; miniBack = null; select([]);
   me = m.seats.find((s) => s.id === myId); panel();
-  cam.x = (me.start.x + 0.5) * T - VW / 2; cam.y = (me.start.y + 0.5) * T - VH / 2; clampCam();
+  cam.x = (me.start.x + 0.5) * T - VW / 2; cam.y = (me.start.y + 0.5) * T - VH / 2; clampCam(); if (m.back) toast('Welcome back', false, true); if (fallen.has(me.seat) && !allies()) fogOff = true;
 }
 function clampCam() {
   const fit = (v, view, size) => (size <= view ? (size - view) / 2 : Math.max(0, Math.min(size - view, v)));
@@ -122,6 +125,17 @@ function ear(x, y, far) { // how a sound at this place reaches you: from the lef
 }
 const say = (name, x, y, far = 60) => { const q = ear(x, y, far); if (q) SFX.play(name, q); }, fx = FX.make(say, (x, y) => { const q = ear(x, y, 80); return q ? q.vol : 0; });
 const middle = (f) => (f.bld ? { x: f.x, y: f.y, z: f.size * 0.5 } : def(f).air ? { x: f.x, y: f.y + lift(f.kind), z: lift(f.kind) } : { x: f.x, y: f.y, z: def(f).size * 0.7 }), whereIs = (id) => () => { const f = thing(id); return f ? middle(f) : null; }; // the middle of what you see, as a spot on the ground and a height
+const fullOf = (s) => { const d = game.buildings[s.kind]; return (s.tier && d.upgrades && d.upgrades[s.tier - 1] && d.upgrades[s.tier - 1].health) || d.health; }; // a building's whole health
+const loads = new Map(); // what my workers carried in the last frame
+function pains(now) { // who lost health since the last frame, and who brought something home
+  for (const u of units) if (mine(u) && def(u).gathers) { const was = loads.get(u.id); if (was && !u.load && u.hp > 0) CANDY.pop('+' + game.economy.trip[was], u.x, u.y, 12, was === 'ore' ? '#ffb43c' : '#9adbb0'); loads.set(u.id, u.load); }
+  for (const u of units) { const p = middle(u); CANDY.hit(u.id, u.hp, def(u).health, p.x, p.y, p.z, enemy(u), now); } for (const s of sites) if (s.bld && !s.state && !s.up) CANDY.hit(s.id, s.hp, fullOf(s), s.x, s.y, s.size, enemy(s), now);
+}
+function lamps(seen, sec) { // what gives light: robots and buildings a little, shots and fires a lot
+  const l = fx.lamps(), x0 = cam.x - 90, x1 = cam.x + VW + 90, y0 = cam.y - 90, y1 = cam.y + VH + 90; for (const u of seen) { const r = def(u).size; l.push([u.x, u.y + lift(u.kind) - r * 0.5, 20 + r * 3.6, 0.8, null]); }
+  for (const s of sites) { if (s.x < x0 || s.x > x1 || s.y < y0 || s.y > y1 || s.state === 1) continue; if (!s.bld) { if (!s.pump) l.push(s.type === 'ore' ? [s.x, s.y - 4, 30, 0.5, '#ff9a3a'] : [s.x, s.y, 26, 0.4, null]); continue; } l.push([s.x, s.y - s.size * 0.5, 30 + s.size * 3.4, s.state ? 0.6 : 0.95, '#ffcf8a']); if (s.hp < 67 && !s.state) l.push([s.x, s.y - s.size * 0.6, 24 + s.size * 3, 0.55 + 0.25 * Math.sin(sec * 17 + s.id) * Math.sin(sec * 7), '#ff6a2a']); if (s.state === 2) l.push([s.x, s.y - 6, 40, 0.4, '#bfe8ff']); }
+  for (const d of dooms) if (d.x >= 0) l.push([d.x, d.y, 120, 0.6, FOE]); return l;
+}
 function ambient(u, sec, dt) { // dust behind heavy robots, a Titan's footsteps, smoke from the badly damaged
   const d = def(u), id = kinds[u.kind], p = middle(u), bad = u.hp < 25; if (u.hp < 50 && Math.random() < dt * (bad ? 7 : 2.5)) fx.hurt(p.x, p.y, p.z, bad); if (!u.moving || d.air) return;
   const stride = UNITS.def[id].stride; if (stride) { const n = (sec + u.id * 0.37) / stride * 2; if (Math.floor(n) !== Math.floor(n - dt / stride * 2)) { fx.dust(u.x, u.y, id === 'titan' ? 5 : 2, d.size * 0.6); say(id === 'titan' ? 'stomp' : 'step', u.x, u.y, 40); } } else if (d.size >= 10 && Math.random() < dt * d.speed * 0.07) fx.dust(u.x - Math.cos(u.a) * d.size * 0.7, u.y - Math.sin(u.a) * d.size * 0.5);
@@ -130,7 +144,7 @@ function happen(e, now, k) { // see snapshot() in sim.js for what each event hol
   const t = now - (k - e[1]) * 1000 / S.TICK;
   if (e[0] === 's' && e[4] != null) { const b = sites.find((s) => s.id === e[2]), f = thing(e[3]); if (!b || !f) return; if (me && (b.seat === me.seat || f.seat === me.seat)) MUSIC.heat(); const p = heart(f), L = Math.hypot(p[0] - b.x, p[1] - b.y) || 1, from = [b.x + (p[0] - b.x) / L * 12, b.y - 5 + (p[1] - b.y) / L * 7]; (b.volley = b.volley || []).push({ t, kind: kinds[e[4]], from, to: p, foe: e[3] }); fx.shot(kinds[e[4]], { x: from[0], y: from[1] + 5, z: 5 }, whereIs(e[3])); }
   else if (e[0] === 's') { const u = byId.get(e[2]), f = thing(e[3]), gun = !u && sites.find((s) => s.id === e[2]); if (me && [u, f, gun].some((q) => q && q.seat === me.seat) && !(u && f && u.seat === f.seat)) MUSIC.heat(); /* my side is fighting */ if (gun && f) { gun.shot = { t, to: heart(f), foe: e[3] }; const g = GUNS[gun.kind], p = heart(f), L = Math.hypot(p[0] - gun.x, p[1] - gun.y) || 1; fx.shot(gun.kind, { x: gun.x + (p[0] - gun.x) / L * g.out, y: gun.y + (p[1] - gun.y) / L * g.out * 0.7, z: g.up }, whereIs(e[3])); } if (!u) return; const [x, y] = f ? heart(f) : [u.x, u.y], old = shots.get(u.id); shots.set(u.id, { t, foe: e[3], x: f || !old ? x : old.x, y: f || !old ? y : old.y }); fx.shot(kinds[u.kind], middle(u), whereIs(e[3])); }
-  else if (e[0] === 'd') { const [, , id, kind, seat, x, y, a] = e, r = a / 128 * Math.PI; wrecks.push({ t, kind, seat, x, y, face: Math.round(BLD.aimAt(Math.cos(r), Math.sin(r)) / 45) * 45 }); shots.delete(id); aims.delete(id); { const h = lift(kind); fx.death(game.units[kinds[kind]].size, x, y + h, h, S.COLORS[seat]); } if (sel.delete(id)) panel(); } // eight directions are enough for a wreck
+  else if (e[0] === 'd') { const [, , id, kind, seat, x, y, a] = e, r = a / 128 * Math.PI; wrecks.push({ t, kind, seat, x, y, face: Math.round(BLD.aimAt(Math.cos(r), Math.sin(r)) / 45) * 45 }); shots.delete(id); aims.delete(id); { const h = lift(kind); const k = game.units[kinds[kind]]; fx.death(k.size, x, y + h, h, S.COLORS[seat]); fx.after(h ? 0.12 : 0.04, () => fx.shatter(CANDY.robot(kinds[kind], S.COLORS[seat]), x, y + h, h, k.size >= 15 ? 1.7 : k.size >= 10 ? 1.3 : 1)); CANDY.gone(id, k.health, x, y + h, h + k.size, !mate(seat)); } if (sel.delete(id)) panel(); } // eight directions are enough for a wreck
   else if (e[0] === 'n') { const n = sites.find((s) => s.id === e[2]); if (!n) return; n.left = e[3]; say('dig', n.x, n.y, 40); if (n.type === 'ore') fx.chips(n.x, n.y); if (!n.left && n.type === 'ore') { sites = sites.filter((s) => s !== n); if (pick === n) choose(null); } else if (pick && (pick === n || pick.id === n.pump)) panel(); }
   else if (e[0] === 'l') { const b = sites.find((s) => s.id === e[3]); if (b) fx.lights(b.size, b.x, b.y, '#4fdcff'); if (own(b)) { SFX.play('upgrade'); toast('Upgraded: ' + game.buildings[b.kind].tiers[b.tier], false, true); } }
   else if (e[0] === 'r') { if (e[2] === me.seat) { const n = eco ? eco.tech[e[3]] : 0; SFX.play('tech'); toast(`${game.rules.research.list[e[3]].name} research finished`, false, true); } }
@@ -138,24 +152,26 @@ function happen(e, now, k) { // see snapshot() in sim.js for what each event hol
   else if (e[0] === 'k') { dooms.push({ id: e[3], seat: e[2], by: e[7], x: e[4], y: e[5], end: t + (e[6] - e[1]) * 1000 / S.TICK }); SFX.play('siren'); toast(e[2] === me.seat ? 'Marking the target. Keep the Cipher safe' : `${nameOf(e[2])} is marking a target for a Doomsday Missile!`, false, e[2] === me.seat); }
   else if (e[0] === 'h') { const i = dooms.findIndex((d) => d.id === e[3]); if (i >= 0) dooms.splice(i, 1); toast(e[2] === me.seat ? 'The strike was called off. The missile is still ready' : 'The missile strike was stopped', false, e[2] !== me.seat); }
   else if (e[0] === 'j') { let d = dooms.find((q) => q.id === e[3]); if (!d) dooms.push(d = { id: e[3], seat: e[2] }); Object.assign(d, { x: e[4], y: e[5], end: t + (e[6] - e[1]) * 1000 / S.TICK, flying: true }); const s = sites.find((q) => q.id === e[7]); if (s) { s.launch = t; for (let i = 0; i < 16; i++) fx.after(i * 0.06, () => fx.dust(s.x, s.y, 4, 16)); } SFX.play('siren'); if (s) say('launch', s.x, s.y, 500); toast(e[2] === me.seat ? 'Missile launched' : 'Doomsday Missile launched! Move away!', false, e[2] === me.seat); }
-  else if (e[0] === 'z') { for (let i = dooms.length - 1; i >= 0; i--) if (dooms[i].flying && dooms[i].end < t + 500) dooms.splice(i, 1); fx.nuke(e[2], e[3]); say('doom', e[2], e[3], 1500); if (ear(e[2], e[3], 60)) flash = t; for (let i = 0; i < 12; i++) MUSIC.heat(); }
+  else if (e[0] === 'z') { for (let i = dooms.length - 1; i >= 0; i--) if (dooms[i].flying && dooms[i].end < t + 500) dooms.splice(i, 1); fx.nuke(e[2], e[3]); say('doom', e[2], e[3], 1500); if (ear(e[2], e[3], 60)) { flash = t; CANDY.crack(t); } for (let i = 0; i < 12; i++) MUSIC.heat(); }
   else if (e[0] === 'm') { if (e[2] === me.seat) { toast(e[3]); SFX.play('no'); } }
   else if (e[0] === 'b') { if (me && e[2] === me.seat) SFX.play('built'); fx.after(0.25, () => { const u = byId.get(e[3]); if (u && mine(u) && performance.now() - spokeAt > 2500) answer('select', u); if (u) fx.lights(def(u).size, u.x, u.y + lift(u.kind), '#74f05a', 5); }); }
   else if (e[0] === 'c') { const b = sites.find((s) => s.id === e[3]); if (b) { fx.lights(b.size, b.x, b.y, '#74f05a'); fx.dust(b.x, b.y, 8, b.size); } if (own(b)) { SFX.play('ready'); toast(siteName(b) + ' finished', false, true); } }
-  else if (e[0] === 'q') { if (e[2] === me.seat) finish(false, e[3]); else toast(`${nameOf(e[2])} is out of the game`, false, true); }
-  else if (e[0] === 'v') { if (e[2] === me.seat) finish(true, e[3]); else { endTable(e[3]); if (e[2] >= 0) toast(`${nameOf(e[2])} has won`, true, true); } }
+  else if (e[0] === 'p') { pings.push({ seat: e[2], x: e[3], y: e[4], t: now }); SFX.play('look'); if (e[2] !== me.seat) toast(`${nameOf(e[2])}: look here! (Space goes there)`, false, true); }
+  else if (e[0] === 'q') { fallen.add(e[2]); if (e[2] === me.seat) { if (allies()) toast('Your last building is gone. Your team fights on: you can still watch and show places', true); else finish(false, e[3]); } else toast(`${nameOf(e[2])} is out of the game`, false, true); }
+  else if (e[0] === 'v') { if (e[2] >= 0 && mate(e[2])) finish(true, e[3]); else if (fallen.has(me.seat) && game.seats.some((s) => s !== me && mate(s.seat))) finish(false, e[3]); else { endTable(e[3]); if (e[2] >= 0) toast(`${nameOf(e[2])} has won`, true, true); } }
   else if (e[0] === 'w') toast(e[2] < 0 ? 'Nobody is left standing' : `${NAMES[e[2]]} wins with ${e[3]} robot${e[3] === 1 ? '' : 's'} left`, true, e[2] === me.seat);
 }
 
 // ---------- losing buildings, and the end ----------
+const pings = [], mate = (seat) => !!me && (seat === me.seat || game.seats[seat].team === me.team), allies = () => game.seats.some((s) => s !== me && mate(s.seat) && !fallen.has(s.seat)); let fallen = new Set(); // pings: places a team mate shows; mate: is that seat on my team; allies: is anybody of my team left; fallen: seats that are out
 const dooms = []; let flash = -1e9; // dooms: strikes being marked or on their way; x is -1 when you can't see where. flash: the last missile to land on screen
 const ruins = []; let alarm = { t: -1e9 }; // ruins: fallen buildings, for as long as they show. alarm: the last time and place my buildings were hit
 const nameOf = (seat) => { const n = game.seats[seat].name || 'Player'; return n === NAMES[seat] ? n : `${n} (${NAMES[seat]})`; }, thing = (id) => byId.get(id) || sites.find((s) => s.bld && s.id === id);
-function fall(e) { const [, , id, kind, seat, x, y, tier] = e, size = game.buildings[kind].size; ruins.push({ t: performance.now(), tier, id, kind, seat, x, y, size }); fx.collapse(size, x, y, S.COLORS[seat]); if (own({ bld: true, seat })) toast(`${game.buildings[kind].name} destroyed`); }
+function fall(e) { const [, , id, kind, seat, x, y, tier] = e, size = game.buildings[kind].size; ruins.push({ t: performance.now(), tier, id, kind, seat, x, y, size }); fx.collapse(size, x, y, S.COLORS[seat]); for (const [k, at] of [0.1, 0.45].entries()) fx.after(at, () => fx.shatter(CANDY.building(kind, tier, S.COLORS[seat]).filter((_, i) => i % 2 === k), x, y, 0, 1.6)); if (own({ bld: true, seat })) toast(`${game.buildings[kind].name} destroyed`); }
 const GUNS = { turret: { fx: 'shot', up: 14, out: 11 }, flak: { fx: 'flak', up: 15, out: 9 }, siege: { fx: 'lob', up: 18, out: 16 } }; // up, out: where the shot leaves the gun
 function endTable(l) { // how everybody did, see scores() in sim.js
   if (!l) return; const row = (cells, tag, color) => { const r = document.createElement('tr'); for (const c of cells) { const d = document.createElement(tag); d.textContent = c; if (color) d.style.color = color; r.append(d); } return r; };
-  $('endTable').replaceChildren(row(['Player', 'Gathered', 'Built', 'Lost', 'Destroyed', 'Buildings razed'], 'th'), ...l.map(([seat, ...n]) => row([game.seats[seat].name + (game.seats[seat].level ? ` (${game.seats[seat].level})` : ''), ...n.map((v) => v.toLocaleString())], 'td', S.COLORS[seat])));
+  $('endTable').replaceChildren(row(['Player', 'Gathered', 'Built', 'Lost', 'Destroyed', 'Buildings razed'], 'th'), ...l.map(([seat, ...n]) => row([game.seats[seat].name + (game.seats[seat].level ? ` (${game.seats[seat].level})` : '') + (new Set(game.seats.map((s) => s.team)).size < game.seats.length ? `, team ${game.seats[seat].team + 1}` : ''), ...n.map((v) => v.toLocaleString())], 'td', S.COLORS[seat])));
 }
 function finish(won, l) { endTable(l); if (!won) fogOff = true; $('end').classList.toggle('lost', !won); $('endTitle').textContent = won ? 'VICTORY' : 'DEFEAT'; const secs = Math.floor(snap.k / S.TICK); $('endText').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}. ` + (won ? 'Every enemy base has been destroyed.' : 'Your last building has been destroyed.'); $('end').classList.remove('hidden'); SFX.play(won ? 'win' : 'lost'); }
 function hitAlarm(b, now) { if (now - alarm.t > 12000) { toast('Your base is under attack'); SFX.play('alarm'); alarm = { t: now, x: b.x, y: b.y }; } }
@@ -289,8 +305,8 @@ function sitePanel() { // what a selected building or seam shows in the bar
 // ---------- selecting ----------
 const mine = (u) => me && u.seat === me.seat, heart = (u) => u.bld ? [u.x, u.y - game.buildings[u.kind].size * 0.5] : [u.x, u.y - (def(u).air ? 0 : def(u).size * 0.7)]; // the middle of what you see
 function under(x, y, which = mine) { let best = null, bd = 1e9; for (const u of units) if (which(u)) { const [a, b] = heart(u), d = Math.hypot(a - x, b - y) - def(u).size * 1.2; if (d < 3 && d < bd) { bd = d; best = u; } } return best; }
-const enemy = (u) => me && u.seat !== me.seat, healers = () => sel.size > 0 && [...sel].every((id) => { const u = byId.get(id), w = u && def(u).weapon; return w && w.heal; });
-const foeSite = (x, y) => { const s = siteAt(x, y); return s && s.bld && enemy(s) ? s : null; }, targetAt = (x, y) => under(x, y, enemy) || (!healers() && foeSite(x, y)) || (healers() ? under(x, y, (u) => mine(u) && u.hp < 100 && !sel.has(u.id)) : null); // what a right click there would attack (or repair)
+const enemy = (u) => me && !mate(u.seat), healers = () => sel.size > 0 && [...sel].every((id) => { const u = byId.get(id), w = u && def(u).weapon; return w && w.heal; });
+const foeSite = (x, y) => { const s = siteAt(x, y); return s && s.bld && enemy(s) ? s : null; }, targetAt = (x, y) => under(x, y, enemy) || (!healers() && foeSite(x, y)) || (healers() ? under(x, y, (u) => !enemy(u) && u.hp < 100 && !sel.has(u.id)) : null); // what a right click there would attack (or repair)
 const inBox = (b, x, y) => units.filter((u) => { const [p, q] = heart(u); return mine(u) && p >= Math.min(b.x, x) && p <= Math.max(b.x, x) && q >= Math.min(b.y, y) && q <= Math.max(b.y, y); }).map((u) => u.id);
 function select(ids, how) { // how: 'add', or 'flip' for a shift-click on one that may already be selected
   pick = null; laying = '';
@@ -320,9 +336,10 @@ const shooters = () => units.some((u) => { const d = sel.has(u.id) && mine(u) &&
 const carriers = () => units.filter((u) => sel.has(u.id) && mine(u) && u.cargo);
 const far = (a, e) => Math.hypot(e.clientX - a.sx, e.clientY - a.sy);
 const aimFor = (k) => { laying = ''; aiming = aiming === k ? '' : k; panel(); }, strike = (foe) => give('attack', [heart(foe)], false, foe); $('cPatrol').onclick = () => aimFor('patrol'); $('cFight').onclick = () => aimFor('fight'); $('cDrop').onclick = unloadAny; $('cMark').onclick = tagLaser; $('cStop').onclick = () => give('stop'); $('cHold').onclick = () => give('hold');
+const ping = (x, y) => send({ t: 'cmd', k: 'ping', pts: [[x, y]] }); // Alt + click: show my team a place
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 cv.addEventListener('mousedown', (e) => {
-  if (!game) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); const [x, y] = world(e);
+  if (!game) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); const [x, y] = world(e); if (e.altKey && e.button === 0) return ping(x, y);
   if (e.button === 1) pan = { x: e.clientX, y: e.clientY };
   else if (laying) { if (e.button === 0) lay(x, y, e.shiftKey); else { laying = ''; panel(); } }
   else if (aiming) { const f = aiming === 'fight' && targetAt(x, y); if (f) strike(f); else give(aiming, [[x, y]], e.shiftKey); }
@@ -350,12 +367,12 @@ addEventListener('mouseup', (e) => {
 const onMini = (e) => { const r = mini.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * grid.w * T, (e.clientY - r.top) / r.height * grid.h * T]; };
 const look = (x, y) => { cam.x = x - VW / 2; cam.y = y - VH / 2; clampCam(); };
 mini.addEventListener('contextmenu', (e) => e.preventDefault());
-mini.addEventListener('mousedown', (e) => { if (!game) return; e.preventDefault(); const p = onMini(e); if (aiming) give(aiming, [p], e.shiftKey); else if (e.button === 2) { if (makes(pick)) setRally(...p); else give('move', [p], e.shiftKey); } else if (e.button === 0) look(...p); });
-mini.addEventListener('mousemove', (e) => { if (game && e.buttons === 1) look(...onMini(e)); });
+mini.addEventListener('mousedown', (e) => { if (!game) return; e.preventDefault(); const p = onMini(e); if (e.altKey && e.button === 0) ping(...p); else if (aiming) give(aiming, [p], e.shiftKey); else if (e.button === 2) { if (makes(pick)) setRally(...p); else give('move', [p], e.shiftKey); } else if (e.button === 0) look(...p); });
+mini.addEventListener('mousemove', (e) => { if (game && e.buttons === 1 && !e.altKey) look(...onMini(e)); });
 
 let lastGroup = { t: 0 };
 addEventListener('keydown', (e) => {
-  if (/INPUT|SELECT/.test(e.target.tagName)) return; if (!game) return; const n = /^Digit([1-9])$/.exec(e.code), set = e.ctrlKey || e.altKey || e.metaKey;
+  if (/INPUT|SELECT/.test(e.target.tagName)) return; if (!game) return; if (e.code === 'Space') { e.preventDefault(); const p = pings[pings.length - 1], q = p && p.t > alarm.t ? p : alarm; if (q.x != null) look(q.x, q.y); return; } const n = /^Digit([1-9])$/.exec(e.code), set = e.ctrlKey || e.altKey || e.metaKey;
   if (n) {
     e.preventDefault(); if (e.repeat) return; const g = n[1];
     if (set) { groups[g] = [...sel]; toast(sel.size ? `Group ${g}: ${sel.size} robot${sel.size > 1 ? 's' : ''}` : '', false, true); return; }
@@ -387,6 +404,7 @@ function drawMini() {
   for (const u of units) { g.fillStyle = sel.has(u.id) ? '#ffffff' : S.COLORS[u.seat]; g.fillRect(Math.round(u.x * k) - 1, Math.round(u.y * k) - 1, 2, 2); }
   if (!fogOff) g.drawImage(veil, 0, 0, veil.width * FOG * k, veil.height * FOG * k);
   const hit = performance.now() - alarm.t; if (hit < 6000 && hit % 600 < 350) { g.strokeStyle = FOE; g.lineWidth = 2; g.strokeRect(Math.round(alarm.x * k) - 7, Math.round(alarm.y * k) - 6, 14, 12); } // where my base is being hit
+  for (const p of pings) { const age = (performance.now() - p.t) / 1000; if (age > 6) continue; const r = 3 + (age * 1.5 % 1) * 10; g.strokeStyle = S.COLORS[p.seat]; g.lineWidth = 2; g.beginPath(); g.arc(p.x * k, p.y * k, r, 0, 7); g.stroke(); g.fillStyle = '#ffffff'; g.fillRect(p.x * k - 1.5, p.y * k - 1.5, 3, 3); }
   g.strokeStyle = '#ffffff'; g.lineWidth = 1; g.strokeRect(Math.round(cam.x * k) + 0.5, Math.round(cam.y * k) + 0.5, Math.round(VW * k) - 1, Math.round(VH * k) - 1);
 }
 const REST_AIM = 45; function gunAim(s, dt) { // where a building's gun points: at its target, or slowly round
@@ -418,11 +436,13 @@ function gunShot(s, x, y, ox, oy, now) {
 // ---------- the hidden map: black until explored, dim where nothing of mine can see ----------
 // Two small pictures, a pixel for every FOG map units, blurred by being scaled up: `lit` is seen now, `known` has been seen. The server decides what is really visible.
 const FOG = 6, lit = document.createElement('canvas'), known = document.createElement('canvas'), veil = document.createElement('canvas'); let fogOff = false, fogAt = 0, spotLight = null;
-function fogStart() { fogOff = !game.fog; fogAt = 0; for (const c of [lit, known, veil]) { c.width = Math.ceil(grid.w * T / FOG); c.height = Math.ceil(grid.h * T / FOG); } }
+function fogStart(keep) { // keep: back in the same game, so what was explored stays
+  if (keep && known.width === Math.ceil(grid.w * T / FOG) && known.height === Math.ceil(grid.h * T / FOG)) { fogAt = 0; fogOff = !game.fog; return; }
+  fogOff = !game.fog; fogAt = 0; for (const c of [lit, known, veil]) { c.width = Math.ceil(grid.w * T / FOG); c.height = Math.ceil(grid.h * T / FOG); } }
 function fogStep(now) {
   if (now - fogAt < 120) return; fogAt = now; if (!spotLight) { spotLight = document.createElement('canvas'); spotLight.width = spotLight.height = 128; const g = spotLight.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, '#fff'); r.addColorStop(0.86, '#fff'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); }
   const g = lit.getContext('2d'), k = known.getContext('2d'), v = veil.getContext('2d'), show = (o, r) => { r = (r + 8) / FOG; g.drawImage(spotLight, o.x / FOG - r, o.y / FOG - r, r * 2, r * 2); }; g.clearRect(0, 0, lit.width, lit.height);
-  for (const u of units) if (mine(u)) show(u, def(u).view || game.rules.view); for (const s of sites) if (own(s) && s.state !== 1) show(s, s.state ? 90 : game.buildings[s.kind].view || game.rules.view);
+  for (const u of units) if (!enemy(u)) show(u, def(u).view || game.rules.view); for (const s of sites) if (s.bld && !enemy(s) && s.state !== 1) show(s, s.state ? 90 : game.buildings[s.kind].view || game.rules.view);
   k.drawImage(lit, 0, 0); v.globalCompositeOperation = 'source-over'; v.clearRect(0, 0, veil.width, veil.height); v.fillStyle = '#05070c'; v.fillRect(0, 0, veil.width, veil.height); v.globalCompositeOperation = 'destination-out'; v.globalAlpha = 0.5; v.drawImage(known, 0, 0); v.globalAlpha = 1; v.drawImage(lit, 0, 0);
 }
 function drawFog(ox, oy, now) { if (fogOff) return; fogStep(now); ctx.imageSmoothingEnabled = true; ctx.drawImage(veil, ox, oy, veil.width * FOG, veil.height * FOG); ctx.imageSmoothingEnabled = false; }
@@ -433,7 +453,7 @@ function frame(t) {
   resize(); ctx.fillStyle = '#070a10'; ctx.fillRect(0, 0, VW, VH);
   if (!game) return;
   const on = (...k) => k.some((c) => keys[c]), v = 260 * dt;
-  cam.x += v * (on('ArrowRight', 'KeyD') - on('ArrowLeft', 'KeyA')); cam.y += v * (on('ArrowDown', 'KeyS') - on('ArrowUp', 'KeyW')); clampCam(); place(began);
+  cam.x += v * (on('ArrowRight', 'KeyD') - on('ArrowLeft', 'KeyA')); cam.y += v * (on('ArrowDown', 'KeyS') - on('ArrowUp', 'KeyW')); clampCam(); place(began); pains(began);
   fx.step(dt); const [swayX, swayY] = fx.sway(), ox = -Math.round(cam.x * FINE) / FINE + swayX, oy = -Math.round(cam.y * FINE) / FINE + swayY, seen = units.filter((u) => u.x > cam.x - 50 && u.x < cam.x + VW + 50 && u.y > cam.y - 50 && u.y < cam.y + VH + 60);
   ctx.drawImage(ground, ox, oy, grid.w * T, grid.h * T); fx.ground(ctx, ox, oy); for (const u of seen) ambient(u, sec, dt); drawRoutes(ox, oy, sec); const spotNow = laying ? spotFor(laying, cam.x + mouse.x / scale, cam.y + mouse.y / scale) : null; if (laying) drawGrid(ox, oy, spotNow);
   // while a box is being dragged, ring what letting go would select
@@ -444,11 +464,11 @@ function frame(t) {
   for (const w of wrecks) things.push({ y: began - w.t > (game.units[kinds[w.kind]].air ? 900 : 350) ? -1e4 : w.y, w }); // after the first flash it lies under everyone still fighting
   for (let i = wrecks.length - 1; i >= 0; i--) if (began - wrecks[i].t > 4000) wrecks.splice(i, 1);
   const mx = mouse.x / scale, my = mouse.y / scale, target = sel.size && !box && !laying ? targetAt(cam.x + mx, cam.y + my) : null, spot = !target && !box && !laying && sel.size ? (diggers().length ? digAt(cam.x + mx, cam.y + my) : null) || shelter(cam.x + mx, cam.y + my) : null, pal = sel.size && !target && !spot && !box && !laying && !aiming ? friendAt(cam.x + mx, cam.y + my) : null;
-  for (const { u, s, w, r: fallen } of things.sort((a, b) => a.y - b.y)) { // back to front, flyers over everything
+  let whited = 0; for (const { u, s, w, r: fallen } of things.sort((a, b) => a.y - b.y)) { // back to front, flyers over everything
     if (fallen) { ruin(fallen, ox, oy, (began - fallen.t) / 1000, sec); continue; }
     if (w) { const age = (began - w.t) / 1000; if (age < 4) UNITS.draw(ctx, { id: kinds[w.kind], dead: true, face: w.face, aim: w.face, t: Math.max(0, age) }, S.COLORS[w.seat], ox + w.x, oy + w.y + lift(w.kind)); continue; }
     if (s) {
-      const x = ox + s.x, y = oy + s.y, r = s.bld ? game.buildings[s.kind].size * 1.55 : s.type === 'ore' ? 12 : 18; if (s === pick || s === spot || s === target) { ring(x, y + 1, r, '#0a0b14'); ring(x, y, r, s === target || (s.bld && !own(s)) ? FOE : s === spot ? '#ffc83a' : GO); }
+      const x = ox + s.x, y = oy + s.y, r = s.bld ? game.buildings[s.kind].size * 1.55 : s.type === 'ore' ? 12 : 18; if (s === pick || s === spot || s === target) { ring(x, y + 1, r, '#0a0b14'); ring(x, y, r, s === target || (s.bld && enemy(s)) ? FOE : s === spot ? '#ffc83a' : GO); }
       if (s.state === 1) { ghost(s.kind, S.COLORS[s.seat], x, y); continue; }
       const p = s.state ? Math.max(0.03, Math.min(0.96, Math.floor(s.done / 4) * 0.04)) : 1, part = s.bld ? 1 : s.left / game.economy.amount[s.type], tier = s.bld ? s.tier : s.type === 'oil' ? 0 : part > 0.6 ? 0 : part > 0.25 ? 1 : 2; BLD.draw(ctx, { id: s.bld ? s.kind : s.type === 'ore' ? 'seam' + s.id % 3 : 'well', from: s.up ? tier : tier - 1, to: s.up ? tier + 1 : tier, p: s.up ? Math.max(0.03, Math.min(0.96, Math.floor(s.up / 4) * 0.04)) : p, aim: gunAim(s, dt), idle: s.state === 3 }, s.bld ? S.COLORS[s.seat] : '#8593a0', x, y, sec); if (s.state === 2 || (s.up && !s.state)) fx.build(s, dt); /* going up, or being upgraded */ if (s.bld && !s.state) { burn(s, x, y, sec); gunShot(s, x, y, ox, oy, began); volley(s, ox, oy, began); if (s.launch && began - s.launch < 1600) { const q = Math.max(0, (began - s.launch) / 1600); rocketArt(x + 1, y - 14 - q * q * 420, sec, 1); } } continue;
     }
@@ -456,11 +476,12 @@ function frame(t) {
     if (u === pal) ring(x, y, d.size * 1.35, WATCH);
     if (u === target) ring(x, y, d.size * 1.35, enemy(u) ? FOE : WATCH);
     if (ringed.has(u.id)) { ring(x, y + 1, d.size * 1.35, '#0a0b14'); ring(x, y, d.size * 1.35, u.hold ? '#ffc83a' : GO); }
-    UNITS.draw(ctx, { id, moving: u.moving, face, aim, t: sec + u.id * 0.37, pace: d.speed / UNITS.def[id].speed, firing, bare: u.bare, load: u.load, ...(firing && !u.digging && { since: Math.max(0, since), to: [ox + shot.x, oy + shot.y], flight: d.weapon.flight }) }, S.COLORS[u.seat], x, y + lift(u.kind));
+    const pose = { id, moving: u.moving, face, aim, t: sec + u.id * 0.37, pace: d.speed / UNITS.def[id].speed, firing, bare: u.bare, load: u.load, ...(firing && !u.digging && { since: Math.max(0, since), to: [ox + shot.x, oy + shot.y], flight: d.weapon.flight }) }; UNITS.draw(ctx, pose, S.COLORS[u.seat], x, y + lift(u.kind)); if (CANDY.lit(u.id, began) && whited++ < 14) CANDY.flash(ctx, x, y + lift(u.kind), (g) => UNITS.draw(g, { ...pose, firing: false, to: null }, S.COLORS[u.seat], 0, 0));
   }
   for (const u of seen) if (u.cargo && mine(u)) { const n = Math.ceil(u.cargo / 2); for (let i = 0; i < 4; i++) px(ox + u.x - 7 + i * 4, oy + u.y - def(u).size - 9, i < n ? '#ffc83a' : '#3a3f4c', 3, 2); } // how full a Lifter is
-  fx.over(ctx, ox, oy, VW, VH); drawDooms(ox, oy, began, sec); drawFog(ox, oy, began);
+  fx.over(ctx, ox, oy, VW, VH); CANDY.light(ctx, VW, VH, ox, oy, CANDY.on.light ? lamps(seen, sec) : [], game.map, sec); CANDY.air(ctx, VW, VH, ox, oy, game.map, sec); drawDooms(ox, oy, began, sec); drawFog(ox, oy, began);
   { const q = (began - flash) / 1400; if (q >= 0 && q < 1) { ctx.globalAlpha = (1 - q) ** 2 * (FX.calm ? 0.25 : 0.85); ctx.fillStyle = '#fff4dc'; ctx.fillRect(0, 0, VW, VH); ctx.globalAlpha = 1; } }
+  CANDY.cracks(ctx, VW, VH, began); CANDY.numbers(ctx, ox, oy, dt);
   for (const s of sites) if (own(s) && s.inside) { const n = room(s), w = 4, x0 = Math.round(ox + s.x - n * w / 2), y0 = Math.round(oy + s.y - s.size * 1.7); for (let i = 0; i < n; i++) px(x0 + i * w, y0, i < s.inside ? '#ffc83a' : '#3a3f4c', 3, 2); } // how full a bunker is
   if (own(pick) && eco) { const b = eco.b.find((q) => q[0] === pick.id); if (b && b[3]) { dashes(ox + pick.x, oy + pick.y, ox + b[3][0], oy + b[3][1], '#ffc83a', sec); flag(ox + b[3][0], oy + b[3][1], '#ffc83a'); } } // where new robots go
   for (const u of seen) if (u.hp < 100 || ringed.has(u.id) || u === target) { const r = def(u).size, w = Math.round(r * 1.8), x = Math.round(ox + u.x - w / 2), y = Math.round(oy + u.y + r * 0.75 + 2); px(x - 1, y - 1, '#0a0b14', w + 2, 3.5); px(x, y, '#3a3f4c', w, 1.5); px(x, y, u.hp > 60 ? GO : u.hp > 30 ? '#ffc83a' : FOE, Math.max(1, w * u.hp / 100), 1.5); } // health
@@ -469,6 +490,7 @@ function frame(t) {
   for (const s of sites) if (s.state > 1 && s.x > cam.x - 40 && s.x < cam.x + VW + 40) { const w = Math.round(s.rx * 1.6), x = Math.round(ox + s.x - w / 2), y = Math.round(oy + s.y + s.ry + 5); px(x - 1, y - 1, '#0a0b14', w + 2, 4); px(x, y, '#3a3f4c', w, 2); px(x, y, s.state === 3 ? '#8593a0' : '#ffc83a', Math.max(1, w * s.done / 100), 2); } // how far along
   for (const s of sites) if (s.bld && !s.state && (s.hp < 100 || s === pick || s === target) && s.x > cam.x - 40 && s.x < cam.x + VW + 40) { const w = Math.round(s.rx * 1.6), x = Math.round(ox + s.x - w / 2), y = Math.round(oy + s.y + s.ry + 5); px(x - 1, y - 1, '#0a0b14', w + 2, 4); px(x, y, '#3a3f4c', w, 2); px(x, y, s.hp > 66 ? GO : s.hp > 33 ? '#ffc83a' : FOE, Math.max(1, w * s.hp / 100), 2); } // health
   if (laying) { if (laying === 'gas') for (const n of sites) if (n.type === 'oil' && !n.pump) ring(ox + n.x, oy + n.y, 18, '#ffc83a'); const p = spotNow; ghost(laying, S.COLORS[me.seat], ox + p.x, oy + p.y, !p.ok); }
+  for (const p of pings) { const age = (began - p.t) / 1000; if (age > 6) continue; const c = S.COLORS[p.seat]; for (const o of [0, 0.5]) { const q = (age * 0.8 + o) % 1; ring(ox + p.x, oy + p.y, 6 + q * 34, c); } flag(ox + p.x, oy + p.y, c); } // places my team shows
   for (let i = marks.length - 1; i >= 0; i--) { const m = marks[i], q = (began - m.t) / 450; if (q > 1) { marks.splice(i, 1); continue; } ring(ox + m.x, oy + m.y, 12 * (1 - q) + 1, m.c); ring(ox + m.x, oy + m.y, 7 * (1 - q) + 1, m.c); }
   if (box && box.live) { const x = Math.round(Math.min(ox + box.x, mx)), y = Math.round(Math.min(oy + box.y, my)), w = Math.round(Math.abs(mx - ox - box.x)), h = Math.round(Math.abs(my - oy - box.y)); ctx.fillStyle = 'rgba(116,240,90,0.12)'; ctx.fillRect(x, y, w, h); px(x, y, GO, w, 1); px(x, y + h, GO, w + 1, 1); px(x, y, GO, 1, h); px(x + w, y, GO, 1, h); }
   if (order && order.live) { dashes(ox + order.x, oy + order.y, mx, my, WATCH, sec); flag(ox + order.x, oy + order.y, WATCH); flag(mx, my, WATCH); }

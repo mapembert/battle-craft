@@ -11,13 +11,19 @@ const TOUCH = 8, BARE = 2.5, PERCH = 34; // a range of 0, in pixels; seconds a h
 const MAX_STOPS = 12, MAX_ORDERS = 20; // stops in one route; orders per player per tick
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a)), toward = (a, to, by) => angle(a + Math.max(-by, Math.min(by, angle(to - a))));
 
+const orders = (n, k) => (k ? Array.from({ length: n }, (_, i) => i).flatMap((i) => orders(n, k - 1).filter((l) => !l.includes(i)).map((l) => [i, ...l])) : [[]]); // every way to give k players one of n places
+
 class Game {
-  // seats: [{ id, name }]; seat order picks the start position and colour. opt.units: { kind: count } instead of the rules' startUnits; versus: the same for every seat after the first (a test battle, won by destroying the armed robots; buildings are left alone unless opt.bases is set, and opt.extra gives red more of them, opt.mine the first player); auto: they all attack by themselves
+  // seats: [{ id, name, team }]; team: a number, players with the same one are allies (left out: everybody for themselves); seat order picks the start position and colour. opt.units: { kind: count } instead of the rules' startUnits; versus: the same for every seat after the first (a test battle, won by destroying the armed robots; buildings are left alone unless opt.bases is set, and opt.extra gives red more of them, opt.mine the first player); auto: they all attack by themselves
   constructor(content, mapId, seats, opt = {}) {
     this.C = content; this.map = content.maps[mapId]; this.opt = opt; this.kinds = Object.keys(content.units); this.items = [...this.kinds, ...Object.keys(content.rules.research.list), 'missile']; // items: what a building can have in its queue
     this.g = SH.parseMap(this.map); this.W = this.g.w * T; this.H = this.g.h * T;
     this.tick = 0; this.nextId = 1; this.nextOrder = 1; this.count = new Map(); this.open = new Map();
-    this.seats = seats.map((s, i) => ({ ...s, seat: i, start: this.g.starts[i], here: true }));
+    this.seats = seats.map((s, i) => ({ ...s, seat: i, team: s.team ?? 'own' + i, start: this.g.starts[i], here: true }));
+    for (const s of this.seats) s.side = this.seats.reduce((m, q) => m | (q.team === s.team ? 1 << q.seat : 0), 0); // side: a bit for every seat of the team
+    if (new Set(this.seats.map((s) => s.team)).size < this.seats.length) { // allies start next to each other
+      let best = null, least = 1e9; for (const l of orders(this.g.starts.length, this.seats.length)) { let d = 0; for (const a of this.seats) for (const b of this.seats) if (a.seat < b.seat && a.team === b.team) { const p = this.g.starts[l[a.seat]], q = this.g.starts[l[b.seat]]; d += Math.hypot(p.x - q.x, p.y - q.y); } if (d < least - 0.01) { least = d; best = l; } } for (const s of this.seats) s.start = this.g.starts[best[s.seat]];
+    }
     const E = this.E = content.rules.economy, mid = (t) => ({ x: (t.x + 0.5) * T, y: (t.y + 0.5) * T }), fit = (kind, p) => { const { x, y } = SH.snap(this.g, content.buildings[kind].size, p.x, p.y); return { x, y }; }; // starts and wells sit on the building grid
     this.nodes = ['ore', 'oil'].flatMap((type) => this.g[type].map((t) => ({ id: this.nextId++, type, ...(type === 'oil' ? fit('gas', mid(t)) : mid(t)), left: E.amount[type], ...SH.NODE[type], by: null, pump: null }))); // by: the worker digging there. pump: the oil pump on it
     this.blds = []; for (const s of this.seats) { s.tech = Object.fromEntries(Object.keys(content.rules.research.list).map((k) => [k, 0])); s.stat = { mined: 0, made: 0, lost: 0, kills: 0, razed: 0 }; s.ore = opt.ore ?? E.ore; s.oil = opt.oil ?? E.oil; const p = fit('hq', mid(s.start)); this.raise('hq', s.seat, p.x, p.y); }
@@ -26,7 +32,7 @@ class Game {
     this.marks = []; this.strikes = []; // marks: Ciphers marking a target right now; strikes: missiles on their way
     this.units = []; this.waiting = []; this.hits = []; this.over = false; // hits: shots still in the air
     this.fx = []; // one-off event tuples for the client (explosions, sounds...), cleared by each snapshot
-    this.fog = !!opt.fog; for (const s of this.seats) { s.vis = new Uint8Array(this.g.w * this.g.h); s.known = new Map(); } // what each player sees now, a byte a tile; known: buildings as last seen
+    this.fog = !!opt.fog; for (const s of this.seats) { const mate = this.seats.find((q) => q.team === s.team); s.vis = mate.vis || new Uint8Array(this.g.w * this.g.h); s.known = new Map(); } /* allies share one picture */ // what each player sees now, a byte a tile; known: buildings as last seen
     for (const s of this.seats) this.spawn(s.seat, (s.seat && opt.versus) || opt.units || content.rules.startUnits || {});
     this.scout();
   }
@@ -36,6 +42,8 @@ class Game {
     const light = (o, r) => { const v = this.seats[o.seat].vis, cx = o.x / T, cy = o.y / T, R = r / T; for (let y = Math.max(0, Math.ceil(cy - R - 0.5)); y <= Math.min(h - 1, cy + R - 0.5); y++) { const d = Math.sqrt(Math.max(0, R * R - (y + 0.5 - cy) ** 2)), a = Math.max(0, Math.round(cx - d)), b = Math.min(w, Math.round(cx + d)); if (b > a) v.fill(1, y * w + a, y * w + b); } };
     for (const u of this.units) light(u, u.view || def); for (const b of this.blds) if (b.begun) light(b, b.ready ? this.C.buildings[b.kind].view || def : 90);
   }
+  ally(a, b) { return a === b || this.seats[a].team === this.seats[b].team; }
+  watches(s) { return !!s.out && (this.over || !this.seats.some((q) => !q.out && q.team === s.team)); } // out, with nobody left to help: may see everything
   sees(seat, x, y) { return !this.fog || this.seats[seat].vis[Math.min(this.g.h - 1, Math.max(0, Math.floor(y / T))) * this.g.w + Math.min(this.g.w - 1, Math.max(0, Math.floor(x / T)))] === 1; }
   weapon(d) { const w = d.weapon, t = (s) => Math.round((s || 0) * SH.TICK); return w ? { damage: w.damage || 0, bonus: w.bonus || 0, heal: w.heal || 0, hack: t(w.hack), every: t(w.every), flight: t(w.flight), still: t(w.still), reach: w.range ? w.range * this.C.rules.range : TOUCH, ground: w.hits !== 'air', air: w.hits !== 'ground', splash: w.splash || 0, any: !!w.any, drop: w.drop || 0 } : null; } // in ticks and pixels
   // ---------- buildings and what is in the ground ----------
@@ -80,7 +88,7 @@ class Game {
       this.fx.push(['z', this.tick, Math.round(s.x), Math.round(s.y)]); for (const u of this.units) n(u, Math.hypot(u.x - s.x, u.y - s.y) - u.r); if (!this.calm) for (const b of [...this.blds]) if (b.begun) n(b, this.gap({ x: s.x, y: s.y, r: 0, w: { drop: 0 } }, b)); } this.strikes = this.strikes.filter((s) => s.at > this.tick);
   }
   mend() { // repair bays
-    for (const b of this.blds) { const m = b.ready && this.C.buildings[b.kind].mend; if (m) for (const u of this.units) if (u.seat === b.seat && u.hp < u.max && this.gap({ x: u.x, y: u.y, r: u.r, w: { drop: 0 } }, b) < m.range) u.hp = Math.min(u.max, u.hp + m.heal / 2); }
+    for (const b of this.blds) { const m = b.ready && this.C.buildings[b.kind].mend; if (m) for (const u of this.units) if (this.ally(u.seat, b.seat) && u.hp < u.max && this.gap({ x: u.x, y: u.y, r: u.r, w: { drop: 0 } }, b) < m.range) u.hp = Math.min(u.max, u.hp + m.heal / 2); }
   }
   settle(kind, seat) { // a finished building somewhere sensible near its owner's Mainframe
     const h = this.blds.find((b) => b.seat === seat && b.kind === 'hq'), a = Math.atan2(this.H / 2 - h.y, this.W / 2 - h.x); if (kind === 'gas') { const n = this.nearest(h, (q) => q.type === 'oil' && !q.pump, 200); if (n) this.raise(kind, seat, n.x, n.y, true, n); return; }
@@ -261,8 +269,11 @@ class Game {
   // A player's order. Never trust it: check the owner and clamp every number. Returns '' or the reason it was refused.
   // { k: 'move'|'fight'|'patrol'|'attack'|'gather'|'place'|'follow'|'stop'|'hold', ids, pts: [[x, y]...], foe, add }. fight: go there, stopping to fight on the way. attack: foe is a robot's id (or a damaged friend, for Repair Bots). A patrol with one point runs between here and there. add: put it after the current stops.
   command(id, m) {
-    const seat = this.seats.find((s) => s.id === id); if (!seat || seat.out) return '';
+    const seat = this.seats.find((s) => s.id === id); if (!seat || (seat.out && m.k !== 'ping')) return '';
     const n = (this.count.get(id) || 0) + 1; this.count.set(id, n); if (n > MAX_ORDERS) return '';
+    if (m.k === 'ping') { // show my team a place
+      const p = Array.isArray(m.pts) && m.pts[0]; if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || this.tick < (seat.pinged || 0)) return ''; seat.pinged = this.tick + SH.TICK / 2; this.fx.push(['p', this.tick, seat.seat, Math.round(Math.max(0, Math.min(this.W, p[0]))), Math.round(Math.max(0, Math.min(this.H, p[1])))]); return '';
+    }
     if (['build', 'upgrade', 'cancel', 'rally', 'empty'].includes(m.k)) return this.manage(seat, m); if (!Array.isArray(m.ids)) return '';
     const ids = new Set(m.ids.slice(0, 500)), us = this.units.filter((u) => u.seat === seat.seat && ids.has(u.id)); if (!us.length) return '';
     if (m.k === 'stop' || m.k === 'hold') { for (const u of us) { this.setOrder(u, null); u.hold = m.k === 'hold'; } return ''; }
@@ -291,7 +302,7 @@ class Game {
     if (m.k === 'attack') {
       const f = this.units.find((u) => u.id === m.foe) || this.blds.find((b) => b.id === m.foe && b.begun); if (!f || !this.seen(f, seat.seat)) return ''; const no = this.nextOrder++;
       for (const u of us) { if (!u.w || u === f) continue; u.hold = false; // those who can't hurt it come along and fight what they can
-        if (this.can(u, f)) { this.setOrder(u, { k: 'attack', foe: f, stops: [], i: 0, no }); u.foe = f; } else if (f.seat !== u.seat) this.setOrder(u, { k: 'fight', stops: [{ to: [f.x, f.y], at: [f.x, f.y] }], i: 0, no }); }
+        if (this.can(u, f)) { this.setOrder(u, { k: 'attack', foe: f, stops: [], i: 0, no }); u.foe = f; } else if (!this.ally(f.seat, u.seat)) this.setOrder(u, { k: 'fight', stops: [{ to: [f.x, f.y], at: [f.x, f.y] }], i: 0, no }); }
       return '';
     }
     if (!['move', 'fight', 'patrol'].includes(m.k)) return '';
@@ -337,8 +348,8 @@ class Game {
 
   // ---------- fighting ----------
   // Enemies can't see a hidden robot unless it has just fired or a scout is near
-  seen(f, seat) { return f.seat === seat || (this.sees(seat, f.x, f.y) && (!f.cloak || f.bare > this.tick || !!(f.spotted & (1 << seat)))); }
-  can(u, f) { if (f.aboard) return false; if (u.w && u.w.hack && (f.bld || f.level > 2 || f.until)) return false; if (f.bld) return !!u.w && !u.w.heal && u.w.ground && f.hp > 0 && f.begun && f.seat !== u.seat && !this.calm && this.sees(u.seat, f.x, f.y); return !!u.w && f.hp > 0 && (u.w.heal ? f.seat === u.seat && f !== u && f.hp < f.max : f.seat !== u.seat && (f.air ? u.w.air : u.w.ground) && this.seen(f, u.seat)); }
+  seen(f, seat) { return this.ally(f.seat, seat) || (this.sees(seat, f.x, f.y) && (!f.cloak || f.bare > this.tick || !!(f.spotted & (1 << seat)))); }
+  can(u, f) { if (f.aboard) return false; if (u.w && u.w.hack && (f.bld || f.level > 2 || f.until)) return false; if (f.bld) return !!u.w && !u.w.heal && u.w.ground && f.hp > 0 && f.begun && !this.ally(f.seat, u.seat) && !this.calm && this.sees(u.seat, f.x, f.y); return !!u.w && f.hp > 0 && (u.w.heal ? this.ally(f.seat, u.seat) && f !== u && f.hp < f.max : !this.ally(f.seat, u.seat) && (f.air ? u.w.air : u.w.ground) && this.seen(f, u.seat)); }
   gap(u, f) { if (f.bld) { const dx = f.x - u.x, dy = f.y - u.y - u.w.drop, d = Math.hypot(dx, dy) || 1; return d - 1 / Math.hypot(dx / d / f.rx, dy / d / f.ry) - (u.w.drop ? 0 : u.r); } return Math.hypot(f.x - u.x, f.y - u.y - u.w.drop) - f.r - (u.w.drop ? 0 : u.r); } // between their edges; bombs only care what is underneath
   look(u, within) { // the best target near enough: the closest, but armed ones first
     let best = null, bs = 1e9; for (const f of this.units) {
@@ -356,7 +367,7 @@ class Game {
   }
   fight(u) {
     const w = u.w, o = u.order, forced = !!o && o.k === 'attack', lead = o && o.k === 'follow' ? o.lead : null, beside = lead && (!lead.moving || lead.chasing) && Math.hypot(lead.x - u.x, lead.y - u.y) < this.C.rules.sight + 40, free = !u.hold && (!o || o.k === 'fight' || o.k === 'patrol' || !!beside); if (lead && u.chasing && !beside) this.drop(u, u.foe !== lead); // free: may leave its path to fight
-    if (forced && !this.can(u, o.foe)) { const was = o.foe, gone = was.hp > 0 && was.seat !== u.seat && !this.sees(u.seat, was.x, was.y); this.setOrder(u, gone ? { k: 'fight', stops: [{ to: [was.x, was.y], at: [was.x, was.y] }], i: 0, no: this.nextOrder++ } : null); if (w.heal && was.hp > 0 && o.foe.seat === u.seat) this.tail([u], o.foe); return; } // lost sight of it: go and look; mended: stay with it
+    if (forced && !this.can(u, o.foe)) { const was = o.foe, gone = was.hp > 0 && !this.ally(was.seat, u.seat) && !this.sees(u.seat, was.x, was.y); this.setOrder(u, gone ? { k: 'fight', stops: [{ to: [was.x, was.y], at: [was.x, was.y] }], i: 0, no: this.nextOrder++ } : null); if (w.heal && was.hp > 0 && o.foe.seat === u.seat) this.tail([u], o.foe); return; } // lost sight of it: go and look; mended: stay with it
     if (forced) u.foe = o.foe; else {
       if (u.foe && !this.can(u, u.foe)) this.drop(u);
       if ((this.tick + u.id) % 6 === 0 && !(u.foe && !(u.foe.bld && !this.armed(u.foe)) && this.gap(u, u.foe) <= w.reach) && !(u.cloak && !o && !u.hold)) { // an idle hidden robot doesn't give itself away
@@ -383,8 +394,8 @@ class Game {
       const w = u.w; f.due -= due; if (w.heal) { if (f.hp > 0) f.hp = Math.min(f.max, f.hp + w.heal); continue; }
       if (w.hack) { if (u.hp > 0 && f.hp > 0 && this.can(u, f)) this.take(f, u.seat, this.tick + w.hack); continue; }
       if (!w.splash) { this.hurt(f, w.damage, u); continue; }
-      for (const o of this.units) { if (o.seat === u.seat || o.air !== f.air) continue; const d = Math.hypot(o.x - x, o.y - y) - o.r; if (d <= w.splash) this.hurt(o, d <= w.splash / 2 ? w.damage : w.damage / 2, u); }
-      if (!f.air) for (const b of this.blds) { if (b.seat === u.seat || !b.begun || this.calm) continue; const d = b === f ? 0 : this.gap({ x, y, r: 0, w: { drop: 0 } }, b); if (d <= w.splash) this.hurt(b, d <= w.splash / 2 ? w.damage : w.damage / 2, u); }
+      for (const o of this.units) { if (this.ally(o.seat, u.seat) || o.air !== f.air) continue; const d = Math.hypot(o.x - x, o.y - y) - o.r; if (d <= w.splash) this.hurt(o, d <= w.splash / 2 ? w.damage : w.damage / 2, u); }
+      if (!f.air) for (const b of this.blds) { if (this.ally(b.seat, u.seat) || !b.begun || this.calm) continue; const d = b === f ? 0 : this.gap({ x, y, r: 0, w: { drop: 0 } }, b); if (d <= w.splash) this.hurt(b, d <= w.splash / 2 ? w.damage : w.damage / 2, u); }
     }
   }
   take(u, seat, until) { // a hacked robot changes sides for a while; until 0 gives it back
@@ -392,7 +403,7 @@ class Game {
   }
   harm(w, f, n, seat) { return Math.max(1, (n + (f.armour && !f.bld ? w.bonus : 0)) * (1 + 0.1 * this.seats[seat].tech.weapons) - f.armour - (f.bld ? 0 : this.seats[f.seat].tech.armour)); }
   hurt(f, n, by) {
-    if (f.hp <= 0 || f.inside) return; f.hp -= this.harm(by.w, f, n, by.seat); by = by.inside || by; const foul = by.seat === f.seat; /* a missile spares nobody */ if (f.bld) { if (f.hp <= 0) { if (!foul) this.seats[by.seat].stat.razed++; this.fell(f); } return; }
+    if (f.hp <= 0 || f.inside) return; f.hp -= this.harm(by.w, f, n, by.seat); by = by.inside || by; const foul = this.ally(by.seat, f.seat); /* a missile spares nobody */ if (f.bld) { if (f.hp <= 0) { if (!foul) this.seats[by.seat].stat.razed++; this.fell(f); } return; }
     if (f.hp <= 0) { f.hp = 0; if (!foul) this.seats[by.seat].stat.kills++; this.seats[f.home].stat.lost++; if (f.cargo) for (const c of f.cargo) { c.hp = 0; this.seats[by.seat].stat.kills++; this.seats[c.home].stat.lost++; } this.fx.push(['d', this.tick, f.id, f.kind, f.seat, Math.round(f.x), Math.round(f.y), Math.round(f.a / Math.PI * 128) & 255]); return; }
     if (!f.foe && !f.order && !f.hold && f.w && !f.w.heal && by.hp > 0 && this.can(f, by)) f.foe = by; // hit from far away: go after whoever did it
   }
@@ -407,10 +418,10 @@ class Game {
   scores() { return this.seats.map((s) => [s.seat, s.stat.mined, s.stat.made, s.stat.lost, s.stat.kills, s.stat.razed]); }
   judge() { // who is out, and has anybody won
     if (this.over || this.calm || this.seats.length < 2) return; for (const s of this.seats) if (!s.out && !this.blds.some((b) => b.begun && b.seat === s.seat)) this.lose(s);
-    const left = this.seats.filter((s) => !s.out); if (left.length < 2) { this.over = true; this.fx.push(['v', this.tick, left.length ? left[0].seat : -1, this.scores()]); }
+    const left = this.seats.filter((s) => !s.out); if (new Set(left.map((s) => s.team)).size < 2) { this.over = true; this.fx.push(['v', this.tick, left.length ? left[0].seat : -1, this.scores()]); }
   }
   spot() { // scouts reveal hidden robots
-    const l = [...this.units, ...this.blds.filter((b) => b.ready)].filter((u) => u.detect); for (const f of this.units) if (f.cloak) { f.spotted = 0; for (const u of l) if (Math.hypot(u.x - f.x, u.y - f.y) < u.detect) f.spotted |= 1 << u.seat; }
+    const l = [...this.units, ...this.blds.filter((b) => b.ready)].filter((u) => u.detect); for (const f of this.units) if (f.cloak) { f.spotted = 0; for (const u of l) if (Math.hypot(u.x - f.x, u.y - f.y) < u.detect) f.spotted |= this.seats[u.seat].side; }
   }
   bury() { // take the destroyed off the field
     if (!this.units.some((u) => u.hp <= 0)) return; this.units = this.units.filter((u) => u.hp > 0);
@@ -457,7 +468,7 @@ class Game {
     for (const a of this.units) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const b of grid.get(key(Math.floor(a.x / CELL) + i, Math.floor(a.y / CELL) + j)) || []) {
       if (b.id <= a.id || a.air !== b.air || (a.seat === b.seat && a.order && b.order && WORK.has(a.order.k) && WORK.has(b.order.k))) continue; let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy); const over = a.r + b.r - d; if (over <= 0) continue;
       if (d < 0.01) { dx = Math.cos(a.id); dy = Math.sin(a.id); d = 1; } dx /= d; dy /= d;
-      const firm = (u, v) => !u.moving && (u.hold || u.seat !== v.seat), fa = firm(a, b), fb = firm(b, a); if (fa && fb) continue;
+      const firm = (u, v) => !u.moving && (u.hold || !this.ally(u.seat, v.seat)), fa = firm(a, b), fb = firm(b, a); if (fa && fb) continue;
       const wa = fa ? 0 : fb ? 1 : a.moving === b.moving ? 0.5 : a.moving ? 0.3 : 0.7, push = Math.min(over, 3) * 0.6;
       const give = (u, s, w) => { if (!w) return; const side = u.moving ? 0.6 * u.slip : 0; this.shift(u, (dx * s - dy * s * side) * push * w, (dy * s + dx * s * side) * push * w); };
       give(a, -1, wa); give(b, 1, 1 - wa);
@@ -465,26 +476,29 @@ class Game {
   }
 
   leave(id) { const s = this.seats.find((x) => x.id === id); if (s) { s.here = false; if (this.seats.length > 1 && !this.over && !s.out) this.lose(s); else for (const u of this.units) if (u.seat === s.seat) this.setOrder(u, null); } }
+  resume(id) { // a player is back after losing the connection: everything is sent again
+    const s = this.seats.find((x) => x.id === id); s.saw = s.told = null; for (const u of this.units) if (u.seat === s.seat) u.news = true; return { ...this.startMsg(), back: true };
+  }
   // What a client needs once, at the start
-  startMsg() { return { t: 'start', map: this.map, units: this.C.units, buildings: this.C.buildings, seats: this.seats.map((s) => ({ id: s.id, name: s.name, level: s.level, seat: s.seat, start: s.start })), nodes: this.nodes.map((n) => ({ id: n.id, type: n.type, x: n.x, y: n.y, left: n.left })), economy: this.E, rules: { research: this.C.rules.research, missile: this.C.rules.missile, view: this.C.rules.view }, test: this.opt.test || null, fog: this.fog }; }
+  startMsg() { return { t: 'start', map: this.map, units: this.C.units, buildings: this.C.buildings, seats: this.seats.map((s) => ({ id: s.id, name: s.name, level: s.level, seat: s.seat, team: s.team, out: !!s.out, start: s.start })), nodes: this.nodes.map((n) => ({ id: n.id, type: n.type, x: n.x, y: n.y, left: n.left })), economy: this.E, rules: { research: this.C.rules.research, missile: this.C.rules.missile, view: this.C.rules.view }, test: this.opt.test || null, fog: this.fog }; }
   // What everyone gets 15 times a second. u: [id, kind, seat, x, y, heading (0-255), 1 moving + 2 holding + 4 patrolling + 8 a hidden robot showing itself + 16 carrying ore + 32 carrying oil + 64 digging + 128 hacked, health (0-100), target's id or 0, bandwidth carried by a Lifter that isn't empty].
-  // fx: ['s', tick, shooter, target] a shot; ['d', tick, id, kind, seat, x, y, heading] destroyed; ['w', tick, seat, robots left] a test battle is won; ['n', tick, node, left] something was dug up; ['b', tick, seat, id] a robot was built; ['c', tick, seat, id] a building is finished; ['l', tick, seat, id] one is upgraded; ['x', tick, id, kind, seat, x, y, tier] one is destroyed; ['q', tick, seat, scores] a player is out; ['v', tick, seat or -1, scores] the game is won; ['r', tick, seat, kind] research is done; ['m', tick, seat, text] a message; a shot from inside a bunker also has the robot's kind; ['a', tick, seat, id] a missile is ready; ['k', tick, seat, mark, x, y, until, robot] a target is being marked, ['h', tick, seat, mark] that was called off, ['j', tick, seat, mark, x, y, landing, silo] launched, ['z', tick, x, y] it lands (x is -1 for enemies who can't see the place)
+  // fx: ['s', tick, shooter, target] a shot; ['d', tick, id, kind, seat, x, y, heading] destroyed; ['w', tick, seat, robots left] a test battle is won; ['n', tick, node, left] something was dug up; ['b', tick, seat, id] a robot was built; ['c', tick, seat, id] a building is finished; ['l', tick, seat, id] one is upgraded; ['x', tick, id, kind, seat, x, y, tier] one is destroyed; ['q', tick, seat, scores] a player is out; ['v', tick, seat or -1, scores] the game is won; ['r', tick, seat, kind] research is done; ['m', tick, seat, text] a message; a shot from inside a bunker also has the robot's kind; ['a', tick, seat, id] a missile is ready; ['k', tick, seat, mark, x, y, until, robot] a target is being marked, ['h', tick, seat, mark] that was called off, ['j', tick, seat, mark, x, y, landing, silo] launched, ['p', tick, seat, x, y] somebody shows their team a place; ['z', tick, x, y] it lands (x is -1 for enemies who can't see the place)
   snapshot() {
     const fx = this.fx, one = (v) => Math.round(v * 10) / 10; this.fx = [];
     return { t: 's', k: this.tick, u: this.units.map((u) => [u.id, u.kind, u.seat, one(u.x), one(u.y), Math.round(u.a / Math.PI * 128) & 255, (u.moving ? 1 : 0) + (u.hold ? 2 : 0) + (u.order && u.order.patrol ? 4 : 0) + (u.cloak && u.bare > this.tick ? 8 : 0) + (u.carry ? (u.carry.type === 'ore' ? 16 : 32) : 0) + (u.order && u.order.dug ? 64 : 0) + (u.until ? 128 : 0), Math.ceil(u.hp / u.max * 100), u.foe ? u.foe.id : 0, ...(u.cargo && u.cargo.length ? [u.cargo.reduce((a, c) => a + c.band, 0)] : [])]), fx };
   }
   view(id, snap) { // a snapshot without what this player can't see
-    const s = this.seats.find((x) => x.id === id); if (this.fog && s && !s.out && snap.fx.some((e) => e[0] === 'k' || e[0] === 'j')) snap = { ...snap, fx: snap.fx.map((e) => ((e[0] !== 'k' && e[0] !== 'j') || e[2] === s.seat || this.sees(s.seat, e[4], e[5]) ? e : [...e.slice(0, 4), -1, -1, ...e.slice(6)])) };
-    if (this.fog && s && !s.out) {
+    const s = this.seats.find((x) => x.id === id), hidden = this.fog && s && !this.watches(s); if (snap.fx && snap.fx.some((e) => e[0] === 'p')) snap = { ...snap, fx: snap.fx.filter((e) => e[0] !== 'p' || (s && this.ally(e[2], s.seat))) }; if (hidden && snap.fx.some((e) => e[0] === 'k' || e[0] === 'j')) snap = { ...snap, fx: snap.fx.map((e) => ((e[0] !== 'k' && e[0] !== 'j') || this.ally(e[2], s.seat) || this.sees(s.seat, e[4], e[5]) ? e : [...e.slice(0, 4), -1, -1, ...e.slice(6)])) };
+    if (hidden) {
       const at = new Map(this.units.map((u) => [u.id, u])), ok = (q) => { const u = at.get(q); return !u || this.seen(u, s.seat); };
-      return { ...snap, u: snap.u.filter((q) => ok(q[0])), fx: snap.fx.filter((e) => e[0] === 's' ? (at.has(e[2]) ? ok(e[2]) : true) && (at.has(e[3]) || at.has(e[2])) && ok(e[3]) : e[0] === 'd' ? e[4] === s.seat || this.sees(s.seat, e[5], e[6]) : e[0] === 'x' ? e[4] === s.seat || this.sees(s.seat, e[5], e[6]) : 'bclrm'.includes(e[0]) ? e[2] === s.seat : true) };
+      return { ...snap, u: snap.u.filter((q) => ok(q[0])), fx: snap.fx.filter((e) => e[0] === 's' ? (at.has(e[2]) ? ok(e[2]) : true) && (at.has(e[3]) || at.has(e[2])) && ok(e[3]) : e[0] === 'd' ? this.ally(e[4], s.seat) || this.sees(s.seat, e[5], e[6]) : e[0] === 'x' ? this.ally(e[4], s.seat) || this.sees(s.seat, e[5], e[6]) : 'bclrm'.includes(e[0]) ? e[2] === s.seat : true) };
     }
     const no = new Set(this.units.filter((u) => u.cloak && (!s || !this.seen(u, s.seat))).map((u) => u.id)); return no.size ? { ...snap, u: snap.u.filter((q) => !no.has(q[0])) } : snap;
   }
   // Buildings as a player sees them; null if nothing changed. b: [id, kind, seat, x, y, tier, percent built, 0 ready / 1 a plan (its owner's only) / 2 going up / 3 nobody working on it, the well under it or 0, health (0-100), percent upgraded or 0, target's id or 0, bandwidth inside a bunker of your own]. A silo with a missile ready shows as tier 1
   sites(id, quiet) { // quiet: only bring up to date what the seat knows (a computer player), without using up the player's update
     const s = this.seats.find((x) => x.id === id); if (!s) return null;
-    const all = !this.fog || s.out, K = s.known; for (const [k, q] of K) if (!this.blds.some((b) => b.id === k) && (all || q[2] === s.seat || this.sees(s.seat, q[3], q[4]))) K.delete(k); // remembered until seen to be gone
+    const all = !this.fog || this.watches(s), K = s.known; for (const [k, q] of K) if (!this.blds.some((b) => b.id === k) && (all || q[2] === s.seat || this.sees(s.seat, q[3], q[4]))) K.delete(k); // remembered until seen to be gone
     for (const b of this.blds) if (b.seat === s.seat || (b.begun && (all || this.sees(s.seat, b.x, b.y)))) K.set(b.id, [b.id, b.kind, b.seat, Math.round(b.x), Math.round(b.y), b.armed ? 1 : b.tier, b.ready ? 100 : Math.floor(b.done / this.C.buildings[b.kind].time / SH.TICK * 50) * 2, b.ready ? 0 : !b.begun ? 1 : this.tick - b.worked < 9 ? 2 : 3, b.node ? b.node.id : 0, Math.ceil(b.hp / b.max * 100), b.up ? Math.max(1, Math.floor(b.up / this.C.buildings[b.kind].upgrades[b.tier].time / SH.TICK * 50) * 2) : 0, b.foe ? b.foe.id : 0, b.cargo && b.seat === s.seat ? b.cargo.reduce((a, c) => a + c.band, 0) : 0]);
     if (quiet) return null; const m = { t: 'b', b: [...K.values()] }, now = JSON.stringify(m);
     if (now === s.saw) return null; s.saw = now; return m;

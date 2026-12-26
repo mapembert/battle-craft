@@ -5,7 +5,7 @@
 'use strict';
 window.FX = (() => {
   const R = Math.random, TAU = Math.PI * 2, spread = (n) => (R() - 0.5) * 2 * n, pick = (l) => l[Math.floor(R() * l.length)], clamp = (v) => Math.max(0, Math.min(1, v));
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOT = ['#ffffff', '#fff0a8', '#ffb43c', '#ff6a2a', '#a03418'], METAL = ['#10131d', '#2a303a', '#4e5863', '#8593a0'], DUST = '#9a8462', SMOKE = '#77727c', EARTH = ['#554332', '#86704f', '#3a2c20'], MAX = 1300;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, HOT = ['#ffffff', '#fff0a8', '#ffb43c', '#ff6a2a', '#a03418'], METAL = ['#10131d', '#2a303a', '#4e5863', '#8593a0'], DUST = '#9a8462', SMOKE = '#77727c', EARTH = ['#554332', '#86704f', '#3a2c20'], MAX = 2200;
   // each weapon. sound: when it fires. hit: what happens where it lands, r: how big. lands: seconds until then (matches how units.js draws the shot). glow: size of the flash on the ground. shell: throws out empty cases. kick: dust from the recoil
   const WEAPONS = {
     worker: { sound: 'weld', hit: 'bullet', r: 0.8, lands: 0.05 }, rifle: { sound: 'rifle', hit: 'bullet', r: 1, lands: 0.04, glow: 7, shell: 1 }, spider: { sound: 'spider', hit: 'bullet', r: 0.7, lands: 0.04, glow: 5 },
@@ -28,6 +28,7 @@ window.FX = (() => {
     const after = (s, f) => later.push({ t: now + s, f });
     const sparks = (x, y, z, n, v, c) => { for (let i = 0; i < n; i++) { const a = R() * TAU, q = v * (0.3 + R() * 0.7); bit('s', x, y, z, Math.cos(a) * q, Math.sin(a) * q * 0.6, (0.2 + R()) * v * 0.7, 0.18 + R() * 0.3, 1, c); } };
     const chunks = (x, y, z, n, v, colors, size = 1.5) => { for (let i = 0; i < n; i++) { const a = R() * TAU, q = v * (0.2 + R() * 0.8); bit('c', x, y, z, Math.cos(a) * q, Math.sin(a) * q * 0.6, (0.4 + R()) * v, 1.2 + R() * 1.6, size * (0.6 + R() * 0.9), pick(colors)); } };
+    const shatter = (px, x, y, z = 0, power = 1) => { for (const [dx, dy, c] of px) { const a = Math.atan2(dy + 6, dx) + spread(0.7), v = (16 + R() * 62) * power; bit('c', x + dx, y + spread(3), z + Math.max(0, -dy), Math.cos(a) * v, spread(v * 0.6), (25 + R() * 95) * power, 1.2 + R() * 1.6, 1 + R() * power, c); if (R() < 0.09) bits[bits.length - 1].hot = 0.5 + R() * 0.7; } }; // flies apart into the pixels it was drawn with (candy.js); hot: burns and smokes for that long
     const cloud = (x, y, z, n, wide, size, c, life = 1.2, rise = 12) => { for (let i = 0; i < n; i++) bit('m', x + spread(wide), y + spread(wide * 0.5), z + R() * 2, spread(wide * 0.9), spread(wide * 0.4), rise * (0.4 + R() * 0.8), life * (0.6 + R() * 0.7), size * (0.7 + R() * 0.6), c); };
     const fire = (x, y, z, r) => { for (let i = 0; i < 6 + r * 1.3; i++) { const a = R() * TAU, q = R() * r * 2.6; bit('f', x, y, z + R() * r * 0.4, Math.cos(a) * q, Math.sin(a) * q * 0.6, R() * r * 2.4, 0.22 + R() * 0.3, 1.5 + r * 0.32 * R()); } };
     const glow = (x, y, r, c = '#ffb43c', life = 0.12) => glows.push({ x, y, r, c, life, age: 0 }), ring = (x, y, r, c = '#fff0a8', life = 0.3) => rings.push({ x, y, r, c, life, age: 0 });
@@ -93,7 +94,7 @@ window.FX = (() => {
       now += dt; power = Math.max(0, power - dt * 5); if (later.length) { const due = later.filter((q) => q.t <= now); if (due.length) { later = later.filter((q) => q.t > now); for (const q of due) q.f(); } }
       let n = 0; for (const b of bits) {
         b.age += dt; if (b.age >= b.life) continue; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
-        if (b.k === 's' || b.k === 'c') { b.vz -= 190 * dt; if (b.z < 0) { b.z = 0; b.vz = b.vz < -25 ? -b.vz * 0.35 : 0; b.vx *= 0.5; b.vy *= 0.5; } } else { const q = Math.max(0, 1 - dt * (b.k === 'f' ? 4 : 1.8)); b.vx *= q; b.vy *= q; if (b.k === 'm') b.vx += 4 * dt; /* a light wind */ } bits[n++] = b;
+        if (b.k === 's' || b.k === 'c') { b.vz -= 190 * dt; if (b.z < 0) { b.z = 0; b.vz = b.vz < -25 ? -b.vz * 0.35 : 0; b.vx *= 0.5; b.vy *= 0.5; } if (b.hot > b.age && R() < dt * 34) bit(R() < 0.5 ? 'f' : 'm', b.x, b.y, b.z + 1, spread(3), 0, 8, R() < 0.5 ? 0.3 : 0.7, 1.6, SMOKE); } else { const q = Math.max(0, 1 - dt * (b.k === 'f' ? 4 : 1.8)); b.vx *= q; b.vy *= q; if (b.k === 'm') b.vx += 4 * dt; /* a light wind */ } bits[n++] = b;
       } bits.length = n;
       for (const l of [glows, rings]) { let m = 0; for (const q of l) { q.age += dt; if (q.age < q.life) l[m++] = q; } l.length = m; } marks = marks.filter((m) => now - m.t < 45);
     }
@@ -112,7 +113,10 @@ window.FX = (() => {
         g.globalAlpha = 1; for (let i = 0; i < 3; i++) { g.fillStyle = i ? b.c || HOT[Math.min(3, 1 + Math.floor(k * 3))] : '#ffffff'; g.fillRect(half(x - b.vx * i * 0.012), half(y - (b.vy - b.vz) * i * 0.012), i ? 0.5 : 1, i ? 0.5 : 1); }
       } g.globalAlpha = 1; beams = beams.filter((b) => b.end > now); for (const b of beams) { const x = ox + b.x + (now - b.t) * b.v, y = oy + b.y, X = ox + b.x0, Y = oy + b.y - b.top, n = Math.ceil(Math.hypot(x - X, y - Y) * 2); for (let i = 0; i <= n; i++) { g.fillStyle = (i + Math.floor(now * 60)) % 5 ? '#ff5a4a' : '#fff0e0'; g.fillRect(half(X + (x - X) * i / n), half(Y + (y - Y) * i / n), 1, 1); } g.fillStyle = '#ffffff'; g.fillRect(half(x - 0.5), half(y - 0.5), 2, 2); }
     }
-    return { shot, death, collapse, nuke, lights, chips, build, weld, dust, hurt, after, shake, step, ground, over, clear() { bits = []; marks = []; glows = []; rings = []; later = []; beams = []; power = 0; }, sway: () => (power < 0.05 ? [0, 0] : [half(spread(power)), half(spread(power))]), get count() { return bits.length; }, get scars() { return marks.length; } };
+    function lamps() { // everything that gives light, for candy.js
+      const l = glows.map((q) => [q.x, q.y, q.r * 2.6, 1.1 * (1 - q.age / q.life), q.c]); let n = 0; for (const b of bits) if (b.k === 'f' && n++ % 3 === 0 && l.length < 90) l.push([b.x, b.y - b.z, 10 + b.size * 5, 0.5 * (1 - b.age / b.life), '#ff8a2a']); return l;
+    }
+    return { lamps, shatter, shot, death, collapse, nuke, lights, chips, build, weld, dust, hurt, after, shake, step, ground, over, clear() { bits = []; marks = []; glows = []; rings = []; later = []; beams = []; power = 0; }, sway: () => (power < 0.05 ? [0, 0] : [half(spread(power)), half(spread(power))]), get count() { return bits.length; }, get scars() { return marks.length; } };
   }
   return { make, WEAPONS, calm };
 })();

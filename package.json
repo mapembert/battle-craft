@@ -7,9 +7,14 @@
   "scripts": {
     "start": "node server.js",
     "test": "node tools/sims/smoke.js",
-    "check": "node tools/sims/check.js"
+    "check": "node tools/sims/check.js",
+    "lint": "eslint ."
   },
   "dependencies": {
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "globals": "^17.15.1"
   }
 }

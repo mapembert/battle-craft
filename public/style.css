@@ -59,3 +59,7 @@ a { color: #6ec0ff; }
 @keyframes blink { to { visibility: hidden; } } @media (prefers-reduced-motion: reduce) { #press { animation: none; } }
 #menu { top: 62%; max-height: 72vh; background: rgba(10, 16, 24, 0.9); padding: 18px 28px; } #menu .logo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* the scene shows the name */
 #lobby { top: 60%; max-height: 74vh; background: rgba(10, 16, 24, 0.92); }
+#bTune { position: fixed; right: 14px; bottom: 14px; z-index: 5; } #vol.low { bottom: 58px; }
+#vol .tune { grid-column: 2 / 4; min-width: 0; font-size: 14px; padding: 4px; }
+:is(#vol, .vol) .tick { display: flex; } :is(#vol, .vol) .tick input { width: 16px; height: 16px; margin: 0; }
+#tv { position: fixed; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.3) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%); }

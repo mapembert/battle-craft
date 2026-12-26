@@ -78,6 +78,8 @@ window.SFX = (() => {
     stomp: () => { hiss('lowpass', 260, 0.2, 2); thump(40, 0.2, 1.8); hiss('bandpass', 1700, 0.05, 0.16, 0.05, { q: 3 }); ring([390, 655], 0.09, 0.05, 0.05); }, step: () => { hiss('lowpass', 420, 0.09, 1.4); thump(62, 0.08, 0.7); clack(0.03, 0.1); },
     dig: () => { hiss('bandpass', 2300, 0.03, 0.8, 0, { q: 1.5 }); hiss('lowpass', 700, 0.05, 0.8); scraps(4, 0.03, 0.12); },
     place: () => { hiss('lowpass', 500, 0.14, 0.7); thump(70, 0.12, 0.4); clack(0.07, 0.2); },
+    coin: () => { notes([660, 880, 1320, 1760], 0.055, 0.07, 0.09); tone(2640, 2640, 0.45, 0.06, 'square', 0.22); tone(1320, 1320, 0.45, 0.06, 'triangle', 0.22); }, // the front page's any key
+    look: () => { tone(990, 990, 0.09, 0.08); tone(1480, 1480, 0.2, 0.07, 'square', 0.1); },
     built: () => { tone(520, 780, 0.08, 0.08); tone(780, 1040, 0.1, 0.08, 'square', 0.09); }, ready: () => { notes([390, 520], 0.1, 0.09, 0.08); tone(780, 780, 0.16, 0.08, 'square', 0.2); }, tech: () => notes([440, 660, 880], 0.09, 0.12, 0.08), upgrade: () => notes([330, 440, 550, 660], 0.07, 0.1, 0.07),
     // ---------- orders ----------
     click: () => tone(520, 780, 0.06, 0.12), select: () => tone(700, 760, 0.05, 0.06), order: () => { tone(420, 640, 0.07, 0.09); tone(640, 900, 0.06, 0.07, 'square', 0.06); }, patrol: () => { tone(420, 640, 0.07, 0.09); tone(640, 420, 0.09, 0.07, 'square', 0.07); }, stop: () => tone(420, 210, 0.1, 0.09), no: () => tone(190, 130, 0.16, 0.1),
@@ -153,6 +155,7 @@ window.SFX = (() => {
     get muted() { return muted; },
     toggle() { muted = !muted; localStorage.setItem('bc_mute', muted ? '1' : '0'); if (out) out.gain.value = muted ? 0 : LEVEL / 0.64; },
     volume(k, v) { if (v != null) { VOL[k] = v; if (bus[k]) bus[k].gain.setTargetAtTime(v * v, ac.currentTime, 0.02); localStorage.setItem('bc_vol', JSON.stringify(VOL)); } return VOL[k]; }, // effects, voices or music, 0 to 1
+    wake: init, // tries before any click: some browsers allow it on pages you use a lot
     bus(k) { return ac ? { ac, to: bus[k] } : null; },
   };
 })();

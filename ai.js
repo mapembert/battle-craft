@@ -83,9 +83,9 @@ class Bot {
   }
 
   // ---------- the army ----------
-  foes(p, r) { const g = this.g; return g.units.filter((u) => u.seat !== this.me && dist(u, p) < r && g.seen(u, this.me)); }
+  foes(p, r) { const g = this.g; return g.units.filter((u) => !this.g.ally(u.seat, this.me) && dist(u, p) < r && g.seen(u, this.me)); }
   train() {
-    const g = this.g, seenAir = g.units.some((u) => u.air && u.seat !== this.me && u.w && g.seen(u, this.me)); if (seenAir) this.air = g.tick;
+    const g = this.g, seenAir = g.units.some((u) => u.air && !this.g.ally(u.seat, this.me) && u.w && g.seen(u, this.me)); if (seenAir) this.air = g.tick;
     const one = (at, tier, kind) => { const b = this.blds.find((q) => q.kind === at && q.ready && !q.up && q.tier + 1 >= tier && q.queue.length < 2), d = g.C.units[kind], k = g.kinds.indexOf(kind); if (!b || this.units.some((u) => u.kind === k) || this.blds.some((q) => q.queue.includes(kind))) return; if (this.can(d)) this.cmd('build', { at: b.id, kind }); else { this.keep.ore += d.ore; this.keep.oil += d.oil; } };
     if (this.L.raids) one('airfield', 1, 'lifter'); if (this.L.strikes && this.count('silo')) { one('barracks', 3, 'cipher'); const b = this.blds.find((q) => q.kind === 'silo' && q.ready), m = g.C.rules.missile; if (b && !b.armed && !b.queue.length && this.can({ ore: m.ore + 150, oil: m.oil + 100 })) this.cmd('build', { at: b.id, kind: 'missile' }); }
     if (this.L.most && this.army.reduce((t, u) => t + u.band, 0) + this.blds.reduce((t, b) => t + b.queue.reduce((q, k) => q + ((g.C.units[k] || {}).gathers ? 0 : (g.C.units[k] || {}).bandwidth || 0), 0), 0) >= this.L.most) return;
@@ -107,7 +107,7 @@ class Bot {
     if (!r) {
       if (now < this.raided + this.L.raids * SEC || this.threat || this.wave && this.wave.stage) return; const k = g.kinds.indexOf('lifter'), lift = this.units.find((u) => u.kind === k); if (!lift) return; if (lift.cargo.length) { this.cmd('drop', { ids: [lift.id], pts: [[this.front.x, this.front.y]] }); return; }
       let room = g.C.units.lifter.carries; const crew = this.army.filter((u) => !u.air && u.w.damage > 0 && u.w.hits !== 'air' && !u.foe && !(this.wave && this.wave.ids.has(u.id)) && dist(u, this.home) < 450).sort((p, q) => dist(p, lift) - dist(q, lift)).filter((u) => (room >= u.band ? (room -= u.band, true) : false)); if (room > 2) return;
-      const bases = [...this.seat.known.values()].filter((q) => q[2] !== this.me && q[1] === 'hq').map((q) => ({ x: q[3], y: q[4] })), t = bases.length ? bases[Math.floor(this.rand() * bases.length)] : this.target(); if (!t) return; const f = this.fields.filter((q) => dist(q, t) < 260).sort((p, q) => dist(p, t) - dist(q, t))[0], at = f ? { x: t.x + (f.x - t.x) * 0.6, y: t.y + (f.y - t.y) * 0.6 } : t;
+      const bases = [...this.seat.known.values()].filter((q) => !this.g.ally(q[2], this.me) && q[1] === 'hq').map((q) => ({ x: q[3], y: q[4] })), t = bases.length ? bases[Math.floor(this.rand() * bases.length)] : this.target(); if (!t) return; const f = this.fields.filter((q) => dist(q, t) < 260).sort((p, q) => dist(p, t) - dist(q, t))[0], at = f ? { x: t.x + (f.x - t.x) * 0.6, y: t.y + (f.y - t.y) * 0.6 } : t;
       const mx = g.W / 2, my = g.H / 2, H = this.home, ways = [{ x: at.x, y: H.y }, { x: H.x, y: at.y }].map((p) => ({ x: edge(p.x + Math.sign(p.x - mx) * 160, g.W), y: edge(p.y + Math.sign(p.y - my) * 160, g.H) })), way = ways[Math.floor(this.rand() * 2)];
       for (const u of crew) this.away.add(u.id); this.cmd('board', { ids: crew.map((u) => u.id), lead: lift.id }); this.raid = { lift, crew: crew.map((u) => u.id), way, at, step: 'load', until: now + 20 * SEC }; return;
     }
@@ -118,22 +118,22 @@ class Bot {
     if (r.step === 'drop') { if (L.cargo.length) { if (!L.order) { if (now > r.until) { this.away.clear(); return over(); } this.cmd('drop', { ids: [L.id], pts: [[r.at.x + (this.rand() - 0.5) * 160, r.at.y + (this.rand() - 0.5) * 160]] }); } return; } r.step = 'fight'; r.until = now + 75 * SEC; this.did.landed++; this.cmd('move', { ids: [L.id], pts: [[r.way.x, r.way.y]] }); this.go(crew, r.at); return; }
     if (!r.home && dist(L, r.way) < 60) { r.home = true; this.cmd('move', { ids: [L.id], pts: [[this.home.x, this.home.y]] }); }
     if (!crew.length || now > r.until) { for (const u of crew) this.away.delete(u.id); this.go(crew, this.target() || r.at); if (!r.home && L.hp > 0) this.cmd('move', { ids: [L.id], pts: [[this.home.x, this.home.y]] }); return over(); }
-    const idle = crew.filter((u) => !u.order && !u.foe); if (idle.length) { const prey = g.units.filter((u) => u.seat !== this.me && u.digs && g.seen(u, this.me)).sort((p, q) => dist(p, idle[0]) - dist(q, idle[0]))[0], b = prey && dist(prey, idle[0]) < 300 ? prey : this.target(); if (b) this.go(idle, b); }
+    const idle = crew.filter((u) => !u.order && !u.foe); if (idle.length) { const prey = g.units.filter((u) => !this.g.ally(u.seat, this.me) && u.digs && g.seen(u, this.me)).sort((p, q) => dist(p, idle[0]) - dist(q, idle[0]))[0], b = prey && dist(prey, idle[0]) < 300 ? prey : this.target(); if (b) this.go(idle, b); }
   }
   doom() { // a missile for the thickest part of an enemy base it knows of, well away from its own robots
     const g = this.g, now = g.tick, k = g.kinds.indexOf('cipher'), silo = this.blds.find((b) => b.armed); if (this.agent && (this.agent.hp <= 0 || !this.units.includes(this.agent))) this.agent = null; this.agent = this.agent || (this.count('silo') ? this.units.find((u) => u.kind === k && !this.away.has(u.id)) : null) || null;
-    if (!silo || !this.agent || (this.agent.order && this.agent.order.k === 'mark') || now < (this.struck || 0) + this.L.strikes * SEC) return; const worth = { hq: 5, factory: 4, airfield: 4, barracks: 3, silo: 5 }, l = [...this.seat.known.values()].filter((q) => q[2] !== this.me);
+    if (!silo || !this.agent || (this.agent.order && this.agent.order.k === 'mark') || now < (this.struck || 0) + this.L.strikes * SEC) return; const worth = { hq: 5, factory: 4, airfield: 4, barracks: 3, silo: 5 }, l = [...this.seat.known.values()].filter((q) => !this.g.ally(q[2], this.me));
     let best = null, most = 5; for (const q of l) { const p = { x: q[3], y: q[4] }, v = l.reduce((t, o) => { const d = Math.hypot(o[3] - p.x, o[4] - p.y); return t + (d < 100 ? (worth[o[1]] || 1.5) * (d < 55 ? 2 : 1) : 0); }, 0); if (v > most && !this.units.some((u) => u !== this.agent && dist(u, p) < 175) && !this.blds.some((b) => dist(b, p) < 190)) { most = v; best = p; } }
     if (best && !this.cmd('strike', { ids: [this.agent.id], pts: [[best.x, best.y]] })) { this.struck = now; this.did.strikes++; }
   }
-  dangers() { const g = this.g; return [...g.marks.map((q) => ({ x: q.o.p[0], y: q.o.p[1], seat: q.u.seat })), ...g.strikes].filter((p) => p.seat === this.me || g.sees(this.me, p.x, p.y)); } // where a missile is about to land, if a person in this seat would see the circle
+  dangers() { const g = this.g; return [...g.marks.map((q) => ({ x: q.o.p[0], y: q.o.p[1], seat: q.u.seat })), ...g.strikes].filter((p) => g.ally(p.seat, this.me) || g.sees(this.me, p.x, p.y)); } // where a missile is about to land, if a person in this seat would see the circle
   dodge() { // everybody out of the circle, straight away from its middle
     for (const p of this.danger) for (const u of this.units) { const d = dist(u, p); if (d > 165 || u === this.agent || (u.order && u.order.k === 'move' && u.fled > this.g.tick - 5 * SEC)) continue; const a = d > 4 ? Math.atan2(u.y - p.y, u.x - p.x) : u.id; u.fled = this.g.tick; this.did.dodged++; this.cmd('move', { ids: [u.id], pts: [[p.x + Math.cos(a) * 200, p.y + Math.sin(a) * 200]] }); }
   }
   target() { // the nearest enemy building it knows of; otherwise where they began; otherwise a hint
-    const g = this.g, from = this.wave || this.home, l = [...this.seat.known.values()].filter((q) => q[2] !== this.me).map((q) => ({ x: q[3], y: q[4] })); if (l.length) return l.sort((a, b) => dist(a, from) - dist(b, from))[0];
-    const s = g.seats.filter((q) => q.seat !== this.me && !q.out).map((q) => ({ x: (q.start.x + 0.5) * SH.TILE, y: (q.start.y + 0.5) * SH.TILE })).filter((p) => !g.sees(this.me, p.x, p.y)).sort((a, b) => dist(a, this.home) - dist(b, this.home))[0]; if (s) return s;
-    return g.blds.filter((b) => b.seat !== this.me).sort((a, b) => dist(a, from) - dist(b, from))[0] || null;
+    const g = this.g, from = this.wave || this.home, l = [...this.seat.known.values()].filter((q) => !this.g.ally(q[2], this.me)).map((q) => ({ x: q[3], y: q[4] })); if (l.length) return l.sort((a, b) => dist(a, from) - dist(b, from))[0];
+    const s = g.seats.filter((q) => !this.g.ally(q.seat, this.me) && !q.out).map((q) => ({ x: (q.start.x + 0.5) * SH.TILE, y: (q.start.y + 0.5) * SH.TILE })).filter((p) => !g.sees(this.me, p.x, p.y)).sort((a, b) => dist(a, this.home) - dist(b, this.home))[0]; if (s) return s;
+    return g.blds.filter((b) => !this.g.ally(b.seat, this.me)).sort((a, b) => dist(a, from) - dist(b, from))[0] || null;
   }
   go(l, p, k = 'fight') { if (l.length) this.cmd(k, { ids: l.map((u) => u.id), pts: [[p.x, p.y]] }); }
   fight() {
@@ -143,7 +143,7 @@ class Bot {
     if (this.wave) {
       const w = this.wave, l = all.filter((u) => w.ids.has(u.id)), left = l.reduce((t, u) => t + u.band, 0); if (left < w.size * 0.3 || !l.length) { this.go(l, this.front, 'move'); this.wave = null; this.last = now; return; }
       const cx = l.reduce((t, u) => t + u.x, 0) / l.length, cy = l.reduce((t, u) => t + u.y, 0) / l.length; w.x = cx; w.y = cy;
-      if (this.L.wary) { const them = this.foes(w, 240).reduce((t, u) => t + (u.w ? u.band : 0), 0) + g.blds.filter((b) => g.armed(b) && b.ready && b.seat !== this.me && dist(b, w) < 240 && g.sees(this.me, b.x, b.y)).length * 3; if (them > left * 1.5 && dist(w, this.home) > 350) { this.go(l, this.front, 'move'); this.wave = null; this.last = now; this.size = Math.max(this.size, Math.min(90, them * 1.3)); return; } }
+      if (this.L.wary) { const them = this.foes(w, 240).reduce((t, u) => t + (u.w ? u.band : 0), 0) + g.blds.filter((b) => g.armed(b) && b.ready && !this.g.ally(b.seat, this.me) && dist(b, w) < 240 && g.sees(this.me, b.x, b.y)).length * 3; if (them > left * 1.5 && dist(w, this.home) > 350) { this.go(l, this.front, 'move'); this.wave = null; this.last = now; this.size = Math.max(this.size, Math.min(90, them * 1.3)); return; } }
       if (w.stage) { const close = l.filter((u) => dist(u, w.stage) < 130).length; if (close > l.length * 0.7 || now > w.until) { w.stage = null; w.sent = 0; } else return; }
       const idle = l.filter((u) => !u.order && !u.foe); if (idle.length > l.length * 0.4 || now - w.sent > 20 * SEC || !w.sent) { const t = this.target(); if (t) { this.go(w.sent && now - w.sent <= 20 * SEC ? idle : l.filter((u) => !u.chasing), t); w.sent = now; } }
       const more = all.filter((u) => !w.ids.has(u.id)); if (!this.L.rest && more.reduce((t, u) => t + u.band, 0) >= Math.max(8, w.size * 0.4)) { for (const u of more) w.ids.add(u.id); w.size += more.reduce((t, u) => t + u.band, 0) * 0.6; const t = this.target(); if (t) this.go(more, t); } return;

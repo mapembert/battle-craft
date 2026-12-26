@@ -2,6 +2,9 @@
   "_doc": "Placeholder. . ground, # cliff, S start position (seat order is reading order), o ore seam, w oil well",
   "name": "Proving Ground",
   "desc": "Placeholder map",
+  "air": "dust",
+  "dark": 0.34,
+  "tint": "#080a1c",
   "tiles": [
     "################################################################",
     "#..............................................................#",

@@ -35,11 +35,12 @@ const server = http.createServer((req, res) => {
 
 // ---------- rooms ----------
 const rooms = new Map(), BOTS = ['Basalt', 'Kestrel', 'Quill'];
-let nextId = 1;
+let nextId = 1; const WAIT = +process.env.BC_WAIT || 120, IDLE = 300; // seconds a lost player's place is kept, and a game with nobody left in it
 
 class Room {
   constructor(code, test = null) {
-    this.code = code; this.test = test; this.clients = new Map(); this.hostId = null; this.game = null; this.loop = null; this.bots = []; // bots: computer players, as their level
+    this.code = code; this.test = test; this.clients = new Map(); this.hostId = null; this.game = null; this.loop = null; this.bots = []; // bots: computer players, as { level, team }
+    this.away = new Map(); this.idle = 0; // away: players who lost the connection, as { id, name, token, left: seconds until they are out }; idle: seconds nobody has been here
     this.map = test ? test.map : CONTENT.mapList(CONTENT.load())[0].id;
     rooms.set(code, this);
   }
@@ -47,33 +48,48 @@ class Room {
   lobby() {
     this.broadcast({ t: 'lobby', code: this.code, host: this.hostId, map: this.map, maps: CONTENT.mapList(CONTENT.load()),
       levels: Object.entries(LEVELS).map(([k, l]) => [k, l.name]), full: this.count() >= this.seats(),
-      players: [...[...this.clients.values()].map((c) => ({ id: c.id, name: c.name })), ...this.bots.map((level, i) => ({ id: -2 - i, name: BOTS[i], level, bot: i }))] });
+      players: [...[...this.clients.values()].map((c) => ({ id: c.id, name: c.name, team: c.team })), ...this.bots.map((b, i) => ({ id: -2 - i, name: BOTS[i], level: b.level, team: b.team, bot: i }))] });
   }
   count() { return this.clients.size + this.bots.length; }
   seats() { const m = CONTENT.load().maps[this.map]; return m ? Math.min(SH.MAX_PLAYERS, SH.parseMap(m).starts.length) : 0; }
+  newTeam() { const l = [...this.clients.values(), ...this.bots].map((q) => q.team); return [0, 1, 2, 3].find((t) => !l.includes(t)) ?? 0; } // everybody starts on a team of their own
   add(c) { // returns '' or why not
     if (this.game) return 'That game has already started';
     if (this.clients.size >= SH.MAX_PLAYERS) return 'That room is full'; if (this.count() >= SH.MAX_PLAYERS) this.bots.pop(); // people go before computers
-    this.clients.set(c.id, c); c.room = this; if (this.hostId == null) this.hostId = c.id;
+    c.team = this.newTeam(); this.clients.set(c.id, c); c.room = this; if (this.hostId == null) this.hostId = c.id;
     this.lobby(); return '';
   }
-  remove(c) {
+  close() { clearInterval(this.loop); rooms.delete(this.code); }
+  remove(c) { // for good
     this.clients.delete(c.id); c.room = null;
     if (this.game) this.game.leave(c.id);
-    if (!this.clients.size) { clearInterval(this.loop); rooms.delete(this.code); return; }
+    if (!this.clients.size && !this.away.size) return this.close(); if (!this.clients.size) return;
     if (this.hostId === c.id) this.hostId = this.clients.keys().next().value;
     if (!this.game) this.lobby();
+  }
+  drop(c) { // the connection is gone: in a game their place is kept for a while
+    const s = this.game && !this.test && !this.game.over && this.game.seats.find((q) => q.id === c.id); if (!s || s.out) return this.remove(c);
+    this.clients.delete(c.id); c.room = null; this.away.set(c.id, { id: c.id, name: c.name, token: c.token, left: WAIT }); this.idle = 0;
+    this.broadcast({ t: 'note', msg: `${c.name} lost the connection. Keeping their place for ${WAIT >= 60 ? Math.round(WAIT / 60) + ' minutes' : WAIT + ' seconds'}` });
+  }
+  back(c, id) { // the same player on a new connection
+    this.away.delete(id); c.id = id; c.room = this; this.clients.set(id, c); c.send({ t: 'welcome', id, token: c.token, name: c.name, back: true }); c.send(this.game.resume(id));
+    for (const o of this.clients.values()) if (o !== c) o.send({ t: 'note', msg: `${c.name} is back`, good: true });
+  }
+  wait(dt) { // true while the game stands still because nobody is here
+    if (!this.clients.size) { this.idle += dt; if (this.idle > IDLE) this.close(); return true; } this.idle = 0;
+    for (const a of this.away.values()) if ((a.left -= dt) <= 0) { this.away.delete(a.id); this.broadcast({ t: 'note', msg: `${a.name} did not come back` }); this.game.leave(a.id); } return false;
   }
   start() { // returns '' or why not
     const C = CONTENT.load(), m = C.maps[this.map];
     if (!m) return 'Unknown map';
-    if (this.count() > SH.parseMap(m).starts.length) return `That map is for ${SH.parseMap(m).starts.length} players at most`; const T = this.test, bots = T && T.ai ? [T.ai] : this.bots;
-    this.game = new Game(C, this.map, [...[...this.clients.values()].map((c) => ({ id: c.id, name: c.name })), ...(T && T.versus ? [{ id: -1, name: 'Red' }] : []), ...bots.map((level, i) => ({ id: -2 - i, name: BOTS[i], level: LEVELS[level].name }))], T ? { ...T, test: T.name } : { fog: true }); const minds = [...bots.map((level, i) => new Bot(this.game, -2 - i, level)), ...(T && T.plays ? [new Bot(this.game, this.clients.keys().next().value, T.plays)] : [])]; for (const b of minds) b.rng += Math.floor(Math.random() * 1e6); /* no two matches the same */
+    if (this.count() > SH.parseMap(m).starts.length) return `That map is for ${SH.parseMap(m).starts.length} players at most`; const T = this.test, bots = T && T.ai ? [{ level: T.ai }] : this.bots; if (!T && this.count() > 1 && new Set([...this.clients.values(), ...this.bots].map((q) => q.team)).size < 2) return 'Everybody is on the same team. Put somebody on another one';
+    this.game = new Game(C, this.map, [...[...this.clients.values()].map((c) => ({ id: c.id, name: c.name, ...(T ? {} : { team: c.team }) })), ...(T && T.versus ? [{ id: -1, name: 'Red' }] : []), ...bots.map((b, i) => ({ id: -2 - i, name: BOTS[i], level: LEVELS[b.level].name, ...(T ? {} : { team: b.team }) }))], T ? { ...T, test: T.name } : { fog: true }); const minds = [...bots.map((b, i) => new Bot(this.game, -2 - i, b.level)), ...(T && T.plays ? [new Bot(this.game, this.clients.keys().next().value, T.plays)] : [])]; for (const b of minds) b.rng += Math.floor(Math.random() * 1e6); /* no two matches the same */
     this.broadcast(this.game.startMsg());
     // fixed timestep on a fast timer, because Windows timers are coarse
     let last = performance.now(), acc = 0;
     this.loop = setInterval(() => {
-      const now = performance.now(); acc = Math.min(0.25, acc + (now - last) / 1000); last = now;
+      const now = performance.now(), dt = (now - last) / 1000; last = now; if (this.wait(dt)) return; acc = Math.min(0.25, acc + dt);
       while (acc >= 1 / SH.TICK) {
         acc -= 1 / SH.TICK; this.game.step(); for (const b of minds) b.step();
         if (this.game.tick % SH.SNAP_EVERY) continue;
@@ -101,12 +117,21 @@ wss.on('connection', (ws) => {
     if (!m || typeof m !== 'object') return;
     try { const why = handle(c, m); if (why) c.send({ t: 'err', msg: why }); } catch (e) { console.error('message', m.t, e); c.send({ t: 'err', msg: 'Server error' }); }
   });
-  ws.on('close', () => { if (c.room) c.room.remove(c); });
+  ws.on('close', () => { if (c.room) c.room.drop(c); }); ws.alive = 2; ws.on('pong', () => { ws.alive = 2; });
 });
+setInterval(() => { for (const ws of wss.clients) if (ws.alive-- <= 0) ws.terminate(); else ws.ping(); }, 5000).unref(); // a tunnel can lose somebody without a word
+
+function comeBack(c, was) { // is there a game this player dropped out of? was: the id this tab had, so a second tab doesn't push out the first
+  for (const r of rooms.values()) if (r.game && !r.test) {
+    const old = r.clients.get(was); if (old && old !== c && old.token === c.token) { old.room = null; old.send({ t: 'moved' }); old.ws.close(); r.back(c, was); return true; }
+    const a = [...r.away.values()].filter((q) => q.token === c.token).sort((p, q) => (q.id === was) - (p.id === was))[0]; if (a) { r.back(c, a.id); return true; }
+  } return false;
+}
 
 function handle(c, m) { // returns '' (or nothing), or an error to show the player
   if (m.t === 'hello') {
-    const p = PROF.login(m.token, m.name); c.token = p.token; c.name = p.name;
+    if (c.token) return;
+    const p = PROF.login(m.token, m.name); c.token = p.token; c.name = p.name; if (!m.fresh && comeBack(c, m.was)) return; /* fresh: a test page, which wants its own game */
     return c.send({ t: 'welcome', id: c.id, token: c.token, name: c.name });
   }
   if (!c.token) return;
@@ -120,9 +145,12 @@ function handle(c, m) { // returns '' (or nothing), or an error to show the play
       const room = new Room('T' + c.id, t); return room.add(c) || room.start();
     }
     case 'map': if (host && Object.hasOwn(CONTENT.load().maps, String(m.map))) { r.map = String(m.map); r.lobby(); } return;
-    case 'solo': { if (r) return; const code = newCode(); if (!code) return 'No free room codes'; const room = new Room(code); room.bots = [Object.hasOwn(LEVELS, m.level) ? m.level : 'medium']; return room.add(c); }
+    case 'solo': { if (r) return; const code = newCode(); if (!code) return 'No free room codes'; const room = new Room(code); room.bots = [{ level: Object.hasOwn(LEVELS, m.level) ? m.level : 'medium', team: 1 }]; return room.add(c); }
     case 'bot': { // the host adds a computer player, changes its level, or takes it out
-      if (!host) return; if (m.add) { if (r.count() >= r.seats()) return 'There is no free place on this map'; r.bots.push(r.bots[r.bots.length - 1] || 'medium'); } else if (!r.bots[m.i]) return; else if (m.level && Object.hasOwn(LEVELS, m.level)) r.bots[m.i] = m.level; else if (m.out) r.bots.splice(m.i, 1); r.lobby(); return;
+      if (!host) return; if (m.add) { if (r.count() >= r.seats()) return 'There is no free place on this map'; r.bots.push({ level: r.bots.length ? r.bots[r.bots.length - 1].level : 'medium', team: r.newTeam() }); } else if (!r.bots[m.i]) return; else if (m.level && Object.hasOwn(LEVELS, m.level)) r.bots[m.i].level = m.level; else if (m.out) r.bots.splice(m.i, 1); r.lobby(); return;
+    }
+    case 'team': { // your own, or anybody's for the host
+      if (!r || r.game || ![0, 1, 2, 3].includes(m.team) || (m.id !== c.id && !host)) return; const who = r.clients.get(m.id) || r.bots[-2 - m.id]; if (who) { who.team = m.team; r.lobby(); } return;
     }
     case 'start': return host ? r.start() : '';
     case 'cmd': return r && r.game ? r.game.command(c.id, m) : '';
