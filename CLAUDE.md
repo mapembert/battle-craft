@@ -50,7 +50,6 @@ Sister projects: `C:\dev\Risk-of-Evil` (pixel look, rooms) and `C:\dev\Defense-M
 - `public/eagle.js` (`EAGLE`): the bald eagle at the top right of the front page; it glimmers whenever the hawk screams in the music (`ARCADE.scream()`)
 - `public/front.js` (`FRONT`): the front page, with the scene named in `HOME` (The Hangar, the user's choice) behind the menu and lobby; "Press any key" first. It is not drawn during a game
 - `/test` links to one page per subject (`/buildings`, `/units`, `/effects`). `docs/BUILDINGS.md`: building research from other games
-- `.devcontainer/`: a GitHub Codespace starts the game by itself (`start.sh`: port 80, or 3300 if that fails)
 - `README.md`: the game's front page on GitHub, with its pictures in `docs/art/`
 - `launch.ps1`, `Start Battle Craft.cmd`: Windows launcher (server + tunnel)
 
