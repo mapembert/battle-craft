@@ -6,7 +6,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node tools/sims/smoke.js"
+    "test": "node tools/sims/smoke.js",
+    "check": "node tools/sims/check.js"
   },
   "dependencies": {
     "ws": "^8.18.0"

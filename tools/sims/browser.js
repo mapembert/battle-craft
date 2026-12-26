@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '../..'), env: { ...process.env, PORT, BC_DATA: tmp }, stdio: ['ignore', 'ignore', 'inherit'] });
-  const br = spawn(EDGE, ['--headless=new', '--disable-gpu', '--remote-debugging-port=' + CDP, '--user-data-dir=' + path.join(tmp, 'edge'), '--window-size=1500,900', 'about:blank']);
+  const br = spawn(EDGE, ['--headless=new', '--disable-gpu', ...(process.env.SOUND ? [] : ['--mute-audio']), '--remote-debugging-port=' + CDP, '--user-data-dir=' + path.join(tmp, 'edge'), '--window-size=1500,900', 'about:blank']);
   let ws;
   try {
     let tab; for (let i = 0; i < 60 && !tab; i++) { try { tab = (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).find((t) => t.type === 'page'); } catch (e) {} await sleep(250); }
@@ -171,4 +171,4 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     }
     console.log(part + ': JS errors', errs.length, JSON.stringify(errs).slice(0, 800)); if (errs.length) process.exitCode = 1;
   } finally { if (ws) ws.close(); br.kill(); srv.kill(); }
-})().catch((e) => { console.error(e); process.exitCode = 1; });
+})().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => setTimeout(() => process.exit(), 300)); // never hangs after a mistake in a check
