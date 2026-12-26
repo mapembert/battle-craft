@@ -40,7 +40,7 @@ function onMsg(m) {
 
 // ---------- menu and lobby ----------
 function show(s) {
-  screen = s; $('menu').classList.toggle('hidden', s !== 'menu'); $('lobby').classList.toggle('hidden', s !== 'lobby'); for (const id of ['bar', 'res']) $(id).classList.toggle('hidden', s !== 'game');
+  screen = s; volume(false); if (s === 'game') MUSIC.start(); else MUSIC.stop(); $('menu').classList.toggle('hidden', s !== 'menu'); $('lobby').classList.toggle('hidden', s !== 'lobby'); for (const id of ['bar', 'res']) $(id).classList.toggle('hidden', s !== 'game');
   $('end').classList.add('hidden'); if (s !== 'game') { game = null; snap = null; }
 }
 let toastT = 0;
@@ -66,8 +66,7 @@ $('map').onchange = () => send({ t: 'map', map: $('map').value });
 $('bStart').onclick = () => send({ t: 'start' });
 $('bEndWatch').onclick = () => $('end').classList.add('hidden');
 $('bLeave').onclick = $('bQuit').onclick = $('bEndLeave').onclick = () => { if (TEST) location.href = '/test'; else send({ t: 'leave' }); };
-const soundLabel = () => { $('bSound').textContent = SFX.muted ? 'Sound off' : 'Sound on'; };
-$('bSound').onclick = () => { SFX.toggle(); soundLabel(); }; soundLabel();
+MUSIC.sliders($('vol')); const volume = (on) => { $('vol').classList.toggle('hidden', !on); $('bSound').setAttribute('aria-expanded', on); }; $('bSound').onclick = () => volume($('vol').classList.contains('hidden')); addEventListener('pointerdown', (e) => { if (!e.target.closest('#vol, #bSound')) volume(false); });
 addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') SFX.play('click'); });
 
 // ---------- the map ----------
@@ -129,7 +128,7 @@ function ambient(u, sec, dt) { // dust behind heavy robots, a Titan's footsteps,
 }
 function happen(e, now, k) { // see snapshot() in sim.js for what each event holds
   const t = now - (k - e[1]) * 1000 / S.TICK;
-  if (e[0] === 's') { const u = byId.get(e[2]), f = thing(e[3]), gun = !u && sites.find((s) => s.id === e[2]); if (gun && f) { gun.shot = { t, to: heart(f), foe: e[3] }; const g = GUNS[gun.kind], p = heart(f), L = Math.hypot(p[0] - gun.x, p[1] - gun.y) || 1; fx.shot(gun.kind, { x: gun.x + (p[0] - gun.x) / L * g.out, y: gun.y + (p[1] - gun.y) / L * g.out * 0.7, z: g.up }, whereIs(e[3])); } if (!u) return; const [x, y] = f ? heart(f) : [u.x, u.y], old = shots.get(u.id); shots.set(u.id, { t, foe: e[3], x: f || !old ? x : old.x, y: f || !old ? y : old.y }); fx.shot(kinds[u.kind], middle(u), whereIs(e[3])); }
+  if (e[0] === 's') { const u = byId.get(e[2]), f = thing(e[3]), gun = !u && sites.find((s) => s.id === e[2]); if (me && [u, f, gun].some((q) => q && q.seat === me.seat) && !(u && f && u.seat === f.seat)) MUSIC.heat(); /* my side is fighting */ if (gun && f) { gun.shot = { t, to: heart(f), foe: e[3] }; const g = GUNS[gun.kind], p = heart(f), L = Math.hypot(p[0] - gun.x, p[1] - gun.y) || 1; fx.shot(gun.kind, { x: gun.x + (p[0] - gun.x) / L * g.out, y: gun.y + (p[1] - gun.y) / L * g.out * 0.7, z: g.up }, whereIs(e[3])); } if (!u) return; const [x, y] = f ? heart(f) : [u.x, u.y], old = shots.get(u.id); shots.set(u.id, { t, foe: e[3], x: f || !old ? x : old.x, y: f || !old ? y : old.y }); fx.shot(kinds[u.kind], middle(u), whereIs(e[3])); }
   else if (e[0] === 'd') { const [, , id, kind, seat, x, y, a] = e, r = a / 128 * Math.PI; wrecks.push({ t, kind, seat, x, y, face: Math.round(BLD.aimAt(Math.cos(r), Math.sin(r)) / 45) * 45 }); shots.delete(id); aims.delete(id); { const h = lift(kind); fx.death(game.units[kinds[kind]].size, x, y + h, h, S.COLORS[seat]); } if (sel.delete(id)) panel(); } // eight directions are enough for a wreck
   else if (e[0] === 'n') { const n = sites.find((s) => s.id === e[2]); if (!n) return; n.left = e[3]; say('dig', n.x, n.y, 40); if (n.type === 'ore') fx.chips(n.x, n.y); if (!n.left && n.type === 'ore') { sites = sites.filter((s) => s !== n); if (pick === n) choose(null); } else if (pick && (pick === n || pick.id === n.pump)) panel(); }
   else if (e[0] === 'l') { const b = sites.find((s) => s.id === e[3]); if (b) fx.lights(b.size, b.x, b.y, '#4fdcff'); if (own(b)) { SFX.play('upgrade'); toast('Upgraded: ' + game.buildings[b.kind].tiers[b.tier], false, true); } }

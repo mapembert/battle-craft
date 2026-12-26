@@ -5,8 +5,9 @@
 'use strict';
 window.SFX = (() => {
   const LEVEL = 0.7, RATE = 44100, R = Math.random; let ac = null, out = null, muted = localStorage.getItem('bc_mute') === '1';
+  const VOL = { effects: 0.8, voices: 0.8, music: 0.5 }, bus = {}; try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem('bc_vol')) || {})) if (k in VOL && v >= 0 && v <= 1) VOL[k] = v; } catch (e) {} // the sliders; loudness goes with the square, which sounds even
   function init() { // browsers only allow audio after a click or key press
-    if (!ac) { ac = new AudioContext(); out = ac.createGain(); out.gain.value = muted ? 0 : LEVEL; const c = ac.createDynamicsCompressor(); c.threshold.value = -12; c.ratio.value = 6; c.attack.value = 0.004; c.release.value = 0.18; out.connect(c); c.connect(ac.destination); } // the compressor keeps a big battle from distorting
+    if (!ac) { ac = new AudioContext(); out = ac.createGain(); out.gain.value = muted ? 0 : LEVEL / 0.64; out.connect(ac.destination); const c = ac.createDynamicsCompressor(); c.threshold.value = -12; c.ratio.value = 6; c.attack.value = 0.004; c.release.value = 0.18; c.connect(out); for (const k in VOL) { bus[k] = ac.createGain(); bus[k].gain.value = VOL[k] ** 2; bus[k].connect(k === 'music' ? out : c); } } // the compressor keeps a big battle from distorting
     if (ac.state === 'suspended') ac.resume();
   }
   for (const ev of ['keydown', 'pointerdown']) addEventListener(ev, init, { capture: true });
@@ -123,14 +124,16 @@ window.SFX = (() => {
     names: Object.keys(SOUNDS), voices: Object.keys(VOICES), done, get took() { return took; },
     play(name, { pan = 0, vol = 1 } = {}) {
       const t = performance.now(), l = ready[name]; if (!ac || muted || ac.state !== 'running' || !l || t - (played[name] || -1e9) < (GAP[name] || 0) || vol < 0.03) return false; busy = busy.filter((e) => e > t); if (busy.length > 26 && LOUD[name]) return false; // enough going on already
-      played[name] = t; busy.push(t + 350); const s = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner(); s.buffer = l[Math.floor(R() * l.length)]; if (LOUD[name]) s.playbackRate.value = 0.96 + R() * 0.08; g.gain.value = vol; p.pan.value = pan; s.connect(g); g.connect(p); p.connect(out); s.start(); return true;
+      played[name] = t; busy.push(t + 350); const s = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner(); s.buffer = l[Math.floor(R() * l.length)]; if (LOUD[name]) s.playbackRate.value = 0.96 + R() * 0.08; g.gain.value = vol; p.pan.value = pan; s.connect(g); g.connect(p); p.connect(bus.effects); s.start(); return true;
     },
     voice(name) { // one robot speaks at a time: a new answer cuts the last one short. False if it can't be played
       const l = ready[name]; if (!ac || muted || ac.state !== 'running' || !l) return false; const t = ac.currentTime; if (talking) { talking.gain.setValueAtTime(1, t); talking.gain.linearRampToValueAtTime(0, t + 0.03); }
-      const s = ac.createBufferSource(), g = talking = ac.createGain(); s.buffer = l[Math.floor(R() * l.length)]; s.connect(g); g.connect(out); s.start(); return true;
+      const s = ac.createBufferSource(), g = talking = ac.createGain(); s.buffer = l[Math.floor(R() * l.length)]; s.connect(g); g.connect(bus.voices); s.start(); return true;
     },
     async measure(name) { await done; const d = ready[name][0].getChannelData(0); let peak = 0; for (const v of d) peak = Math.max(peak, Math.abs(v)); return { peak, loud: loudest(d), secs: d.length / RATE, data: d }; }, // data: the sound itself
     get muted() { return muted; },
-    toggle() { muted = !muted; localStorage.setItem('bc_mute', muted ? '1' : '0'); if (out) out.gain.value = muted ? 0 : LEVEL; },
+    toggle() { muted = !muted; localStorage.setItem('bc_mute', muted ? '1' : '0'); if (out) out.gain.value = muted ? 0 : LEVEL / 0.64; },
+    volume(k, v) { if (v != null) { VOL[k] = v; if (bus[k]) bus[k].gain.setTargetAtTime(v * v, ac.currentTime, 0.02); localStorage.setItem('bc_vol', JSON.stringify(VOL)); } return VOL[k]; }, // effects, voices or music, 0 to 1
+    bus(k) { return ac ? { ac, to: bus[k] } : null; },
   };
 })();

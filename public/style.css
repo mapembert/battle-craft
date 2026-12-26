@@ -48,3 +48,6 @@ a { color: #6ec0ff; }
 .small { font-size: 13px; padding: 4px 10px; } #players li { display: flex; align-items: center; gap: 10px; min-height: 36px; } #players select, #players button { font-size: 13px; padding: 3px 8px; } #mapDesc { text-align: left; font-size: 14px; margin: 0; }
 #endTable { width: 100%; border-collapse: collapse; font-size: 14px; } #endTable th { color: #8aa0b4; font-weight: normal; } #endTable th, #endTable td { padding: 4px 6px; text-align: right; } #endTable :is(th, td):first-child { text-align: left; } #end { width: min(620px, 94vw) !important; }
 @media (max-width: 1250px) { #toast { top: 66px; } #help { display: none; } }
+
+#vol { position: fixed; right: 14px; bottom: 134px; z-index: 6; width: 270px; padding: 12px 14px; background: rgba(10, 16, 24, 0.96); border: 2px solid #4aa8ff; } #vol button { width: 100%; margin-bottom: 6px; font-size: 14px; padding: 5px; }
+:is(#vol, .vol) label { display: grid; grid-template-columns: 64px 1fr 32px; gap: 10px; align-items: center; margin: 8px 0 0; font-size: 14px; } :is(#vol, .vol) span { text-align: right; color: #ffc83a; } :is(#vol, .vol) input { width: 100%; min-width: 0; padding: 0; accent-color: #ffc83a; }
