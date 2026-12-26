@@ -1,0 +1,14 @@
+{
+  "name": "battle-craft",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Battle Craft: a pixel-art real-time strategy game in the browser",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tools/sims/smoke.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

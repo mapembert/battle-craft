@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Craft: buildings</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body class="lab">
+<header>
+  <a href="/test">&larr; Test lab</a><h1>Buildings</h1>
+  <label>Team <select id="team"><option value="0">Blue</option><option value="1">Red</option><option value="2">Green</option><option value="3">Gold</option></select></label>
+  <label>Zoom <select id="zoom"><option>1</option><option selected>2</option><option>3</option></select></label>
+  <label>Show <select id="group"><option value="">Everything</option></select></label>
+</header>
+<p>Each row is one building, from a marked-out site to its final upgrade, all at the same scale. <b>Click any step</b> to see it large and play its whole life. <b>Point at a gun</b> and it turns to face the mouse.</p>
+<main id="rows"></main>
+<div id="big" class="hidden" role="dialog" aria-labelledby="bigName"><div class="box">
+  <h2 id="bigName"></h2><canvas id="bigCv"></canvas><div id="bigStage" class="stage"></div><div id="hint" class="stage hidden">Move the mouse over the picture: it aims at the pointer.</div>
+  <input id="life" type="range" min="0" max="1000" aria-label="Progress through the building's life">
+  <div class="row"><button id="play">Play</button><button id="close">Close</button></div>
+</div></div>
+<script src="shared.js"></script>
+<script src="pixel3d.js"></script>
+<script src="terrain.js"></script>
+<script src="pool.js"></script>
+<script src="buildings.js"></script>
+<script src="buildings-lab.js"></script>
+</body>
+</html>

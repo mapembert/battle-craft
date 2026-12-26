@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Battle Craft: test lab</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="lab.css"></head>
+<body class="lab">
+<div class="wrap">
+  <h1>Battle Craft test lab</h1>
+  <h2>Graphics</h2>
+  <div class="cards">
+    <a class="card" href="/buildings"><b>Buildings</b>Every building in the robot base, from a marked-out site through construction to its final upgrade.</a>
+    <a class="card" href="/units"><b>Units</b>The robots, moving, aiming and shooting separately, from every direction. Drive one yourself.</a>
+    <div class="card soon"><b>Terrain</b>Not built yet.</div>
+    <a class="card" href="/effects"><b>Effects and sounds</b>Every weapon, hit and explosion. Click one to hear it.</a>
+  </div>
+  <h2>Test games</h2>
+  <div class="cards" id="list"></div>
+  <p><a href="/">Back to the game</a></p>
+</div>
+<script>
+fetch('/tests.json').then((r) => r.json()).then((l) => { for (const t of l) {
+  const a = document.createElement('a'), b = document.createElement('b'); a.className = 'card'; a.href = '/?test=' + encodeURIComponent(t.k); b.textContent = t.name; a.append(b, t.desc); document.getElementById('list').append(a);
+} });
+</script>
+</body>
+</html>

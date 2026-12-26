@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Craft</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="menu" class="panel">
+  <h1 class="logo">BATTLE CRAFT</h1>
+  <label>Name <input id="name" maxlength="16" autocomplete="off"></label>
+  <div class="row"><button id="bSolo">Play the computer</button></div>
+  <div class="row"><button id="bHost">Host a game</button> or
+    <input id="code" class="code" maxlength="4" inputmode="numeric" placeholder="0000" aria-label="Room code"><button id="bJoin">Join</button></div>
+</div>
+
+<div id="lobby" class="panel hidden">
+  <div class="sub">Room code</div>
+  <div id="roomcode" class="roomcode"></div>
+  <ul id="players"></ul>
+  <button id="bBot" class="small">Add a computer player</button>
+  <label>Map <select id="map"></select></label>
+  <p id="mapDesc" class="sub"></p>
+  <div class="row"><button id="bStart">Start</button><button id="bLeave">Leave</button></div>
+</div>
+
+<div id="bar" class="hidden">
+  <canvas id="mini" aria-label="Map overview"></canvas>
+  <div id="selBox"><div id="selName"></div><div id="selInfo"></div><div id="sel"></div></div>
+  <div id="help"><b>Left click</b> or drag: select. <b>Right click</b>: send, attack an enemy, or follow a friend. <b>Right drag</b>: patrol.<br><b>F</b> then click: advance and fight. <b>Shift</b>: add. <b>B</b>: your base. <b>Q E R...</b>: build. <b>I</b>: idle worker. <b>W A S D</b>: move the map. <b>Wheel</b>: zoom. <b>Ctrl + 1-9</b>: make a group.</div>
+  <span class="grow"></span>
+  <div id="cmds"><div id="make"></div><div id="orders"><button id="cFight">Attack (F)</button><button id="cPatrol">Patrol (P)</button><button id="cStop">Stop (X)</button><button id="cHold">Hold (H)</button><button id="cDrop" class="hidden">Unload (U)</button></div></div>
+  <div id="side"><span id="info"></span><span id="zoomRow"><button id="zOut" aria-label="Zoom out">&minus;</button><span id="zoom"></span><button id="zIn" aria-label="Zoom in">+</button></span><button id="bSound">Sound</button><button id="bQuit">Quit</button></div>
+</div>
+<div id="res" class="hidden"><span title="Ore: right click a seam with workers"><i class="ore"></i>Ore <b id="rOre">0</b></span><span title="Oil: right click your Oil Pump with workers"><i class="oil"></i>Oil <b id="rOil">0</b></span><span title="Bandwidth: how many robots you can control"><i class="band"></i>Bandwidth <b id="rBand">0 / 0</b></span><button id="bIdle" class="hidden"></button></div>
+<div id="end" class="panel hidden"><h1 id="endTitle" class="logo"></h1><p id="endText" class="sub"></p><table id="endTable"></table><div class="row"><button id="bEndLeave">Leave the game</button><button id="bEndWatch">Keep watching</button></div></div>
+<div id="card" class="hidden" role="tooltip"></div>
+<div id="toast" role="status"></div>
+
+<script src="shared.js"></script>
+<script src="sprites.js"></script>
+<script src="pixel3d.js"></script>
+<script src="terrain.js"></script>
+<script src="pool.js"></script>
+<script src="buildings.js"></script>
+<script src="units.js"></script>
+<script src="audio.js"></script>
+<script src="effects.js"></script>
+<script src="client.js"></script>
+</body>
+</html>

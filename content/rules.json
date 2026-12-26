@@ -1,0 +1,85 @@
+{
+  "_doc": "Rules shared by every map. startUnits: what each player begins with. economy: what each player starts with, how many robots a building can have waiting, what a worker carries, seconds to dig it out, and how much a seam or well holds. range: pixels in one unit of weapon range. sight: how near an enemy must be for a free robot to go after it. leash: how far it will chase. view: how far robots and buildings see, unless they have their own. maxBandwidth: the most anyone can have. research: done at one building, level by level.",
+  "range": 70,
+  "sight": 130,
+  "leash": 240,
+  "economy": {
+    "ore": 50,
+    "oil": 0,
+    "queue": 5,
+    "trip": {
+      "ore": 5,
+      "oil": 4
+    },
+    "seconds": 2.6,
+    "amount": {
+      "ore": 1200,
+      "oil": 2500
+    }
+  },
+  "startUnits": {
+    "worker": 6,
+    "rifle": 4
+  },
+  "view": 165,
+  "maxBandwidth": 150,
+  "research": {
+    "at": "armory",
+    "list": {
+      "weapons": {
+        "name": "Weapons",
+        "does": "All your robots and guns do 10% more damage a level.",
+        "levels": [
+          {
+            "ore": 100,
+            "oil": 100,
+            "time": 60
+          },
+          {
+            "ore": 175,
+            "oil": 175,
+            "time": 80,
+            "needs": {
+              "hq": 2
+            }
+          },
+          {
+            "ore": 250,
+            "oil": 250,
+            "time": 100,
+            "needs": {
+              "hq": 3
+            }
+          }
+        ]
+      },
+      "armour": {
+        "name": "Armour",
+        "does": "All your robots take 1 less damage from each hit a level.",
+        "levels": [
+          {
+            "ore": 100,
+            "oil": 100,
+            "time": 60
+          },
+          {
+            "ore": 175,
+            "oil": 175,
+            "time": 80,
+            "needs": {
+              "hq": 2
+            }
+          },
+          {
+            "ore": 250,
+            "oil": 250,
+            "time": 100,
+            "needs": {
+              "hq": 3
+            }
+          }
+        ]
+      }
+    }
+  }
+}

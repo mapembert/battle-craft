@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Craft: effects and sounds</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body class="lab">
+<header>
+  <a href="/test">&larr; Test lab</a><h1>Effects and sounds</h1>
+  <label>Team <select id="team"><option value="0">Blue</option><option value="1">Red</option><option value="2">Green</option><option value="3">Gold</option></select></label>
+  <button id="bSound">Sound on</button>
+</header>
+<p>Each picture repeats by itself without sound. <b>Click one</b> to play it with its sounds.</p>
+<h2>Robot weapons</h2><main class="fxs" id="robots"></main>
+<h2>Gun buildings</h2><div class="fxs" id="guns"></div>
+<h2>Destroyed</h2><div class="fxs" id="lost"></div>
+<h2>Working and moving</h2><div class="fxs" id="work"></div>
+<h2>Sounds with no picture</h2><div class="row fxb" id="plain"></div>
+<script src="shared.js"></script>
+<script src="pixel3d.js"></script>
+<script src="terrain.js"></script>
+<script src="buildings.js"></script>
+<script src="pool.js"></script>
+<script src="units.js"></script>
+<script src="audio.js"></script>
+<script src="effects.js"></script>
+<script src="effects-lab.js"></script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+// Synthesised sound (Web Audio, no files). Every sound is worked out once when the page opens, a few versions of each, and then played like a recording.
+// Add a sound by adding a function to SOUNDS (built from the layers below, each starting `at` seconds in) and its loudness to LOUD.
+// Battle sounds are made like real ones: a sharp crack of noise, a short low punch and an echo. No gliding notes in them: those sound like a cartoon.
+// SFX.play(name, { pan, vol }): pan -1 (left) to 1 (right), vol 0 to 1. SFX.measure(name) gives a sound's loudness, for the checks.
+'use strict';
+window.SFX = (() => {
+  const LEVEL = 0.7, RATE = 44100, R = Math.random; let ac = null, out = null, muted = localStorage.getItem('bc_mute') === '1';
+  function init() { // browsers only allow audio after a click or key press
+    if (!ac) { ac = new AudioContext(); out = ac.createGain(); out.gain.value = muted ? 0 : LEVEL; const c = ac.createDynamicsCompressor(); c.threshold.value = -12; c.ratio.value = 6; c.attack.value = 0.004; c.release.value = 0.18; out.connect(c); c.connect(ac.destination); } // the compressor keeps a big battle from distorting
+    if (ac.state === 'suspended') ac.resume();
+  }
+  for (const ev of ['keydown', 'pointerdown']) addEventListener(ev, init, { capture: true });
+
+  // ---------- layers. cx: the sound being worked out, to: where its layers go, tune: this version's pitch ----------
+  let cx = null, to = null, tune = 1;
+  const HISS = new Float32Array(RATE * 3).map(() => R() * 2 - 1), buffer = (d) => { const b = new AudioBuffer({ length: d.length, sampleRate: RATE }); b.copyToChannel(d, 0); return b; };
+  function fade(g, at, up, dur, vol) { g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + up); g.gain.exponentialRampToValueAtTime(0.0001, at + dur); }
+  function hiss(type, hz, dur, vol, at = 0, { q = 0.7, up = 0.0006, rough = 0 } = {}) { // noise through one steady filter. rough: flutters this many times a second
+    const s = cx.createBufferSource(), f = cx.createBiquadFilter(), g = cx.createGain(); s.buffer = HISSES; s.loop = true; f.type = type; f.frequency.value = hz * tune; f.Q.value = q; fade(g, at, up, dur, vol); s.connect(f); f.connect(g); let end = g;
+    if (rough) { const m = cx.createGain(), o = cx.createOscillator(), d = cx.createGain(); m.gain.value = 0.55; d.gain.value = 0.45; o.type = 'sawtooth'; o.frequency.value = rough; o.connect(d); d.connect(m.gain); o.start(at); o.stop(at + dur); g.connect(m); end = m; }
+    end.connect(to); s.start(at, R() * 2); s.stop(at + dur);
+  }
+  const HISSES = buffer(HISS);
+  function thump(hz, dur, vol, at = 0) { const o = cx.createOscillator(), g = cx.createGain(); o.frequency.setValueAtTime(hz * 1.9 * tune, at); o.frequency.exponentialRampToValueAtTime(hz * tune, at + 0.025); fade(g, at, 0.001, dur, vol); o.connect(g); g.connect(to); o.start(at); o.stop(at + dur); } // the punch in the chest: too low and quick to hear as a note
+  function ring(l, dur, vol, at = 0) { l.forEach((hz, i) => { const o = cx.createOscillator(), g = cx.createGain(); o.frequency.value = hz * tune; fade(g, at, 0.001, dur / (1 + i * 0.35), vol / (1 + i * 0.5)); o.connect(g); g.connect(to); o.start(at); o.stop(at + dur); }); } // struck metal: steady notes that don't belong together
+  function gun(p, at = 0) { // p: { crack, body, hz, long, low, punch, tail }. crack: the snap; body: the bang, below hz, lasting `long`; punch: how hard, at `low` Hz; tail: the roar after it
+    hiss('highpass', 2600, 0.018, p.crack, at, { up: 0.0003 }); hiss('bandpass', 1900, 0.045, p.crack * 0.9, at, { q: 0.5, up: 0.0003 }); hiss('lowpass', p.hz, p.long, p.body, at); if (p.punch) thump(p.low, p.long * 0.9, p.punch, at); if (p.tail) hiss('lowpass', p.hz * 0.32, p.long * 3.4, p.tail, at + 0.012, { up: 0.02 });
+  }
+  function blast(p, at = 0) { hiss('highpass', 1800, 0.03, p.crack || 0.6, at, { up: 0.0004 }); hiss('lowpass', p.hz, p.long * 0.4, 2.2, at); hiss('lowpass', p.hz * 0.35, p.long, 1.9, at, { up: 0.006, rough: 17 }); hiss('lowpass', 110, p.long * 1.5, 1.6, at, { up: 0.03 }); thump(p.low, p.long * 0.5, 1.5, at); if (p.bits) scraps(p.bits, at + p.long * 0.25, p.long); }
+  const scraps = (n, from, long) => { for (let i = 0; i < n; i++) { const at = from + R() ** 1.5 * long, v = 0.1 + R() * 0.22; hiss('bandpass', 900 + R() * 3200, 0.02 + R() * 0.05, v * 2, at, { q: 2.5 }); if (R() < 0.3) ring([700 + R() * 1500, 1900 + R() * 1700], 0.07, v * 0.2, at); } }; // bits of metal and stone coming down
+  const clack = (at, v = 0.3) => { hiss('bandpass', 2900, 0.012, v, at, { q: 2 }); hiss('bandpass', 1300, 0.02, v, at + 0.018, { q: 2 }); }; // a gun's own moving parts
+  function tone(f0, f1, dur, vol = 0.2, type = 'square', at = 0) { const o = cx.createOscillator(), g = cx.createGain(); o.type = type; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + dur); fade(g, at, 0.004, dur, vol); o.connect(g); g.connect(to); o.start(at); o.stop(at + dur); } // beeps, only for orders and messages
+  const notes = (l, gap, dur, vol, bend = 1) => l.forEach((f, i) => tone(f, f * bend, dur, vol, 'square', i * gap)), burst = (n, gap, p) => { for (let i = 0; i < n; i++) gun({ ...p, tail: i === n - 1 ? p.tail : 0 }, i * gap * (0.94 + R() * 0.12)); };
+
+  const SOUNDS = {
+    // ---------- weapons, light to heavy ----------
+    spider: () => gun({ crack: 0.7, body: 0.7, hz: 2400, long: 0.05 }),
+    rifle: () => { gun({ crack: 1.5, body: 1.8, hz: 1500, long: 0.11, low: 95, punch: 0.9, tail: 0.5 }); clack(0.06, 0.12); },
+    buggy: () => burst(3, 0.075, { crack: 1.2, body: 1.5, hz: 1700, long: 0.07, low: 110, punch: 0.6, tail: 0.4 }),
+    gunship: () => burst(4, 0.052, { crack: 1.1, body: 1.8, hz: 1150, long: 0.075, low: 85, punch: 0.9, tail: 0.6 }),
+    turret: () => { burst(2, 0.085, { crack: 1.4, body: 2.1, hz: 1000, long: 0.14, low: 72, punch: 1.3, tail: 0.7 }); clack(0.2, 0.15); },
+    flak: () => { gun({ crack: 1.2, body: 2, hz: 850, long: 0.13, low: 80, punch: 1.2, tail: 0.6 }); gun({ crack: 0.9, body: 1.6, hz: 850, long: 0.12, low: 80, punch: 1 }, 0.11); },
+    cannon: () => { gun({ crack: 1.8, body: 2.8, hz: 720, long: 0.3, low: 52, punch: 2, tail: 1.3 }); clack(0.42, 0.16); },
+    titan: () => { gun({ crack: 2, body: 3.2, hz: 560, long: 0.4, low: 42, punch: 2.6, tail: 1.7 }); hiss('bandpass', 2400, 0.25, 0.12, 0.12, { q: 1, up: 0.05 }); },
+    artillery: () => { gun({ crack: 1, body: 3, hz: 430, long: 0.42, low: 46, punch: 2.6, tail: 1.7 }); clack(0.55, 0.14); },
+    siege: () => { gun({ crack: 1.8, body: 3.6, hz: 420, long: 0.62, low: 34, punch: 3, tail: 2.3 }); hiss('lowpass', 90, 1.6, 1.6, 0.02, { up: 0.05 }); clack(0.95, 0.2); },
+    rocket: () => { gun({ crack: 0.7, body: 1.2, hz: 900, long: 0.09, low: 75, punch: 0.7 }); hiss('lowpass', 1900, 0.62, 0.8, 0.01, { up: 0.05, rough: 43 }); hiss('highpass', 3500, 0.4, 0.16, 0.01, { up: 0.03 }); },
+    missile: () => { gun({ crack: 0.8, body: 0.9, hz: 1200, long: 0.07 }); hiss('lowpass', 2700, 0.5, 0.75, 0.01, { up: 0.03, rough: 57 }); hiss('highpass', 4200, 0.35, 0.2, 0.01, { up: 0.02 }); },
+    beam: () => { gun({ crack: 2.4, body: 1.6, hz: 1300, long: 0.16, low: 66, punch: 1.3, tail: 0.8 }); hiss('bandpass', 3300, 0.22, 0.6, 0.004, { q: 1.2, rough: 100 }); }, // a long-range rifle with an electric crackle
+    punch: () => { hiss('bandpass', 420, 0.12, 0.8, 0, { q: 1, up: 0.05, rough: 60 }); clack(0.1, 0.3); },
+    drill: () => { hiss('lowpass', 520, 0.7, 1.6, 0, { up: 0.08, rough: 24 }); hiss('bandpass', 1500, 0.6, 0.35, 0.05, { q: 1.5, up: 0.08, rough: 31 }); hiss('lowpass', 100, 0.8, 1.3, 0, { up: 0.1 }); },
+    release: () => { clack(0, 0.5); hiss('lowpass', 500, 0.07, 0.7, 0.02); }, // a Bomber letting go
+    wasp: () => burst(3, 0.045, { crack: 0.6, body: 0.8, hz: 2300, long: 0.045 }),
+    hack: () => { for (let i = 0; i < 14; i++) hiss('bandpass', [900, 2600, 1500, 3800][i % 4], 0.03 + R() * 0.03, 0.6, i * 0.048 + R() * 0.02, { q: 5, rough: 140 }); }, // bursts of static
+    heal: () => { hiss('bandpass', 2300, 0.3, 0.35, 0, { q: 3, up: 0.05, rough: 50 }); clack(0.05, 0.25); clack(0.17, 0.25); }, // a power tool
+    weld: () => { for (let i = 0; i < 6; i++) hiss('highpass', 4500, 0.015 + R() * 0.03, 0.4, R() * 0.24, { rough: 110 }); },
+    // ---------- hits ----------
+    ping: () => { hiss('bandpass', 3600, 0.02, 0.8, 0, { q: 1.5 }); hiss('lowpass', 900, 0.03, 0.6); ring([1870, 2930, 4410], 0.05, 0.07); }, // a bullet on armour plate
+    clang: () => { hiss('lowpass', 1400, 0.07, 1.6); thump(85, 0.12, 1.1); ring([283, 467, 811, 1370, 2210], 0.32, 0.22); },
+    sizzle: () => { gun({ crack: 0.8, body: 0.9, hz: 1200, long: 0.07 }); hiss('highpass', 3800, 0.4, 0.3, 0.01, { rough: 75 }); },
+    pop: () => blast({ hz: 1500, long: 0.24, low: 82, crack: 0.8 }), burst: () => blast({ hz: 1300, long: 0.42, low: 62, crack: 1, bits: 5 }), blast: () => blast({ hz: 950, long: 0.85, low: 46, crack: 1, bits: 12 }), bigblast: () => blast({ hz: 800, long: 1.35, low: 34, crack: 1.3, bits: 22 }),
+    quake: () => { hiss('lowpass', 300, 0.45, 2, 0, { up: 0.02, rough: 19 }); thump(48, 0.3, 1.6); scraps(9, 0.08, 0.45); },
+    // ---------- things being destroyed ----------
+    boom1: () => blast({ hz: 1500, long: 0.5, low: 70, crack: 1.1, bits: 8 }), boom2: () => { blast({ hz: 1100, long: 0.85, low: 50, crack: 1.2, bits: 15 }); hiss('lowpass', 700, 0.4, 1.2, 0.13, { rough: 21 }); },
+    boom3: () => { blast({ hz: 850, long: 1.5, low: 34, crack: 1.5, bits: 26 }); blast({ hz: 1000, long: 0.6, low: 48, crack: 0.7 }, 0.2); blast({ hz: 800, long: 0.7, low: 42, crack: 0.7 }, 0.41); },
+    falling: () => { hiss('lowpass', 800, 0.7, 1.4, 0, { up: 0.1, rough: 27 }); hiss('bandpass', 1900, 0.4, 0.3, 0, { rough: 34 }); }, // an engine on fire
+    crash: () => { blast({ hz: 950, long: 1.2, low: 40, crack: 1.1, bits: 24 }); for (const t of [0.17, 0.36, 0.5]) blast({ hz: 900, long: 0.5, low: 52, crack: 0.5 }, t); hiss('lowpass', 420, 1.3, 1.5, 0.5, { up: 0.12, rough: 13 }); },
+    crash2: () => { blast({ hz: 800, long: 1.8, low: 32, crack: 1.4, bits: 40 }); for (let i = 1; i < 6; i++) blast({ hz: 950 - i * 60, long: 0.6, low: 46, crack: 0.5 }, i * 0.17 + R() * 0.03); hiss('lowpass', 340, 2, 1.8, 0.7, { up: 0.2, rough: 11 }); scraps(20, 0.9, 1.3); },
+    // ---------- moving and working ----------
+    stomp: () => { hiss('lowpass', 260, 0.2, 2); thump(40, 0.2, 1.8); hiss('bandpass', 1700, 0.05, 0.16, 0.05, { q: 3 }); ring([390, 655], 0.09, 0.05, 0.05); }, step: () => { hiss('lowpass', 420, 0.09, 1.4); thump(62, 0.08, 0.7); clack(0.03, 0.1); },
+    dig: () => { hiss('bandpass', 2300, 0.03, 0.8, 0, { q: 1.5 }); hiss('lowpass', 700, 0.05, 0.8); scraps(4, 0.03, 0.12); },
+    place: () => { hiss('lowpass', 500, 0.14, 0.7); thump(70, 0.12, 0.4); clack(0.07, 0.2); },
+    built: () => { tone(520, 780, 0.08, 0.08); tone(780, 1040, 0.1, 0.08, 'square', 0.09); }, ready: () => { notes([390, 520], 0.1, 0.09, 0.08); tone(780, 780, 0.16, 0.08, 'square', 0.2); }, tech: () => notes([440, 660, 880], 0.09, 0.12, 0.08), upgrade: () => notes([330, 440, 550, 660], 0.07, 0.1, 0.07),
+    // ---------- orders ----------
+    click: () => tone(520, 780, 0.06, 0.12), select: () => tone(700, 760, 0.05, 0.06), order: () => { tone(420, 640, 0.07, 0.09); tone(640, 900, 0.06, 0.07, 'square', 0.06); }, patrol: () => { tone(420, 640, 0.07, 0.09); tone(640, 420, 0.09, 0.07, 'square', 0.07); }, stop: () => tone(420, 210, 0.1, 0.09), no: () => tone(190, 130, 0.16, 0.1),
+    // ---------- the match ----------
+    alarm: () => { for (const t of [0, 0.26, 0.52]) tone(700, 480, 0.18, 0.09, 'square', t); }, win: () => notes([390, 520, 650, 780], 0.15, 0.25, 0.1), lost: () => notes([390, 330, 260, 190], 0.22, 0.35, 0.1, 0.95),
+  };
+  // How loud each battle sound is (its loudest 50 ms). The ones not listed are beeps, played as they are.
+  const LOUD = { spider: 0.018, wasp: 0.018, rifle: 0.04, buggy: 0.045, gunship: 0.05, turret: 0.075, flak: 0.065, rocket: 0.06, missile: 0.055, cannon: 0.13, titan: 0.17, artillery: 0.15, siege: 0.22, beam: 0.075, punch: 0.03, drill: 0.07, release: 0.02, hack: 0.02, heal: 0.014, weld: 0.009, ping: 0.012, clang: 0.045, sizzle: 0.03, pop: 0.055, burst: 0.085, blast: 0.15, bigblast: 0.22, quake: 0.1, boom1: 0.1, boom2: 0.15, boom3: 0.22, falling: 0.045, crash: 0.18, crash2: 0.24, stomp: 0.06, step: 0.014, dig: 0.012, place: 0.04 };
+  const ECHO = { spider: 0.25, wasp: 0.2, rifle: 0.5, buggy: 0.45, gunship: 0.45, turret: 0.55, flak: 0.5, cannon: 0.7, titan: 0.75, artillery: 0.85, siege: 0.95, beam: 0.9, blast: 0.6, bigblast: 0.75, boom1: 0.4, boom2: 0.55, boom3: 0.7, crash: 0.6, crash2: 0.7, burst: 0.4, pop: 0.45 }; // how much open country each one rings across
+  const GAP = { rifle: 60, spider: 70, buggy: 120, gunship: 130, wasp: 130, turret: 110, flak: 110, ping: 70, clang: 90, cannon: 80, titan: 110, artillery: 120, siege: 200, rocket: 100, missile: 120, burst: 70, pop: 80, blast: 90, bigblast: 160, beam: 80, sizzle: 120, punch: 90, drill: 250, quake: 150, release: 180, hack: 300, heal: 400, weld: 420, dig: 260, boom1: 70, boom2: 90, boom3: 150, falling: 150, crash: 150, crash2: 200, stomp: 160, step: 160 }, played = {}; // ms between two of the same, so a battle doesn't roar
+
+  // ---------- working them out ----------
+  const CURVE = new Float32Array(1025).map((_, i) => Math.tanh((i / 512 - 1) * 4)); // squashes the peaks, as a real bang does to a microphone
+  const FIELD = (() => { const d = new Float32Array(RATE * 1.1); let low = 0; for (let i = 0; i < d.length; i++) { const t = i / RATE; low += ((R() * 2 - 1) - low) * (0.32 * Math.exp(-t * 3) + 0.03); d[i] = t < 0.03 ? 0 : low * Math.exp(-t * 5.5) * 0.6; } for (const [t, v] of [[0.043, 0.5], [0.071, 0.4], [0.118, 0.3], [0.19, 0.2]]) for (let k = 0; k < 60; k++) d[Math.floor(t * RATE) + k] += v * Math.exp(-k / 14) * (R() * 2 - 1); return buffer(d); })(); // the echo of a wide open place
+  function loudest(d) { let top = 0; for (let i = 0; i + 2205 <= d.length; i += 551) { let s = 0; for (let j = 0; j < 2205; j++) s += d[i + j] ** 2; top = Math.max(top, s); } return Math.sqrt(top / 2205); }
+  async function render(name) {
+    const real = !!LOUD[name], c = new OfflineAudioContext(1, RATE * 4, RATE); cx = c; tune = real ? 0.93 + R() * 0.14 : 1; to = c.createGain();
+    if (real) { const w = c.createWaveShaper(), e = c.createConvolver(), g = c.createGain(); to.gain.value = 0.25; w.curve = CURVE; w.oversample = '2x'; to.connect(w); w.connect(c.destination); if (ECHO[name]) { e.buffer = FIELD; g.gain.value = ECHO[name]; w.connect(e); e.connect(g); g.connect(c.destination); } } else to.connect(c.destination);
+    SOUNDS[name](); const d = (await c.startRendering()).getChannelData(0); let peak = 0; for (const v of d) peak = Math.max(peak, Math.abs(v)); const k = real ? Math.min(LOUD[name] / loudest(d), 0.95 / peak) : 1; let end = 0; for (let i = 0; i < d.length; i++) { d[i] *= k; if (Math.abs(d[i]) > 0.0008) end = i; }
+    const l = d.slice(0, Math.max(2205, end + 1)); for (let i = 1; i <= 400; i++) l[l.length - i] *= i / 400; return buffer(l);
+  }
+  let took = 0; const ready = {}, done = (async () => { for (let v = 0; v < 3; v++) for (const n of Object.keys(SOUNDS).reverse()) if (!v || LOUD[n]) (ready[n] = ready[n] || []).push(await render(n)); took = performance.now(); })(); // orders first; battle sounds get three versions, so fast guns don't repeat exactly
+  let busy = []; // when each sound now playing is mostly over
+  return {
+    names: Object.keys(SOUNDS), done, get took() { return took; },
+    play(name, { pan = 0, vol = 1 } = {}) {
+      const t = performance.now(), l = ready[name]; if (!ac || muted || ac.state !== 'running' || !l || t - (played[name] || -1e9) < (GAP[name] || 0) || vol < 0.03) return false; busy = busy.filter((e) => e > t); if (busy.length > 26 && LOUD[name]) return false; // enough going on already
+      played[name] = t; busy.push(t + 350); const s = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner(); s.buffer = l[Math.floor(R() * l.length)]; if (LOUD[name]) s.playbackRate.value = 0.96 + R() * 0.08; g.gain.value = vol; p.pan.value = pan; s.connect(g); g.connect(p); p.connect(out); s.start(); return true;
+    },
+    async measure(name) { await done; const d = ready[name][0].getChannelData(0); let peak = 0; for (const v of d) peak = Math.max(peak, Math.abs(v)); return { peak, loud: loudest(d), secs: d.length / RATE, data: d }; }, // data: the sound itself
+    get muted() { return muted; },
+    toggle() { muted = !muted; localStorage.setItem('bc_mute', muted ? '1' : '0'); if (out) out.gain.value = muted ? 0 : LEVEL; },
+  };
+})();

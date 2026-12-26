@@ -1,0 +1,444 @@
+// The client: socket, menu and lobby, camera, and pixel rendering.
+'use strict';
+const S = window.SHARED, T = S.TILE;
+const $ = (id) => document.getElementById(id);
+const FINE = P3D.FINE; // canvas pixels per map unit
+const cv = $('game'), ctx = cv.getContext('2d');
+const BAR_H = 124; // the command bar under the map (CSS px), same as #bar
+const TEST = new URLSearchParams(location.search).get('test');
+
+let ws, myId = null, screen = 'menu', game = null, grid = null, ground = null, snap = null;
+let snaps = [], offset = 0, units = [], routes = new Map(), sel = new Set(), groups = {}; // units: what is on the field this frame, smoothed between snapshots
+let scale = 3, VW = 480, VH = 270;       // the map is drawn at VW x VH, then scaled up by a whole number
+const cam = { x: 0, y: 0 }, keys = {};
+let pan = null; // middle-mouse drag
+
+// ---------- network ----------
+const send = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+  ws.onopen = () => { toast(''); send({ t: 'hello', token: localStorage.getItem('bc_token'), name: $('name').value }); };
+  ws.onmessage = (ev) => onMsg(JSON.parse(ev.data));
+  ws.onclose = () => { show('menu'); toast('Lost the server. Reconnecting...', true); setTimeout(connect, 1500); };
+}
+function onMsg(m) {
+  switch (m.t) {
+    case 'welcome':
+      myId = m.id; localStorage.setItem('bc_token', m.token); $('name').value = m.name;
+      if (TEST) send({ t: 'test', k: TEST });
+      break;
+    case 'lobby': renderLobby(m); show('lobby'); break;
+    case 'start': begin(m); break;
+    case 's': onSnap(m); break;
+    case 'b': onSites(m.b); break;
+    case 'e': eco = m; showEco(); break;
+    case 'o': for (const r of m.o) if (r.length > 1) routes.set(r[0], { no: r[1], patrol: r[2] === 1, fight: r[2] === 2, pts: r[3], lead: r[4] }); else routes.delete(r[0]); break;
+    case 'left': show('menu'); break;
+    case 'err': toast(m.msg); SFX.play('no'); break;
+  }
+}
+
+// ---------- menu and lobby ----------
+function show(s) {
+  screen = s; $('menu').classList.toggle('hidden', s !== 'menu'); $('lobby').classList.toggle('hidden', s !== 'lobby'); for (const id of ['bar', 'res']) $(id).classList.toggle('hidden', s !== 'game');
+  $('end').classList.add('hidden'); if (s !== 'game') { game = null; snap = null; }
+}
+let toastT = 0;
+function toast(msg, stay, good) { $('toast').textContent = msg; $('toast').classList.toggle('good', !!good); clearTimeout(toastT); if (msg && !stay) toastT = setTimeout(() => toast(''), 3000); }
+function renderLobby(m) {
+  $('roomcode').textContent = m.code;
+  const boss = m.host === myId, map = m.maps.find((x) => x.id === m.map);
+  $('players').replaceChildren(...m.players.map((p, i) => {
+    const li = document.createElement('li'); li.style.color = S.COLORS[i]; li.append('\u25a0 ' + p.name + (p.id === m.host ? ' (host)' : '')); if (p.bot == null) return li;
+    const l = document.createElement('select'), x = document.createElement('button'); l.append(...m.levels.map(([k, name]) => new Option(name + ' computer', k, false, k === p.level))); l.setAttribute('aria-label', 'Level of ' + p.name); l.disabled = !boss; l.onchange = () => send({ t: 'bot', i: p.bot, level: l.value }); li.append(l);
+    if (boss) { x.textContent = 'Remove'; x.onclick = () => send({ t: 'bot', i: p.bot, out: true }); li.append(x); } return li;
+  }));
+  $('bBot').classList.toggle('hidden', !boss || m.full); $('mapDesc').textContent = map ? map.desc : '';
+  $('map').replaceChildren(...m.maps.map((x) => new Option(`${x.name} (up to ${x.starts})`, x.id, false, x.id === m.map)));
+  $('map').disabled = $('bStart').disabled = m.host !== myId;
+}
+$('name').value = localStorage.getItem('bc_name') || '';
+$('name').onchange = () => { localStorage.setItem('bc_name', $('name').value); send({ t: 'name', name: $('name').value }); };
+$('bHost').onclick = () => send({ t: 'create' }); $('bSolo').onclick = () => send({ t: 'solo' }); $('bBot').onclick = () => send({ t: 'bot', add: true });
+$('bJoin').onclick = () => send({ t: 'join', code: $('code').value });
+$('code').onkeydown = (e) => { if (e.key === 'Enter') $('bJoin').click(); };
+$('map').onchange = () => send({ t: 'map', map: $('map').value });
+$('bStart').onclick = () => send({ t: 'start' });
+$('bEndWatch').onclick = () => $('end').classList.add('hidden');
+$('bLeave').onclick = $('bQuit').onclick = $('bEndLeave').onclick = () => { if (TEST) location.href = '/test'; else send({ t: 'leave' }); };
+const soundLabel = () => { $('bSound').textContent = SFX.muted ? 'Sound off' : 'Sound on'; };
+$('bSound').onclick = () => { SFX.toggle(); soundLabel(); }; soundLabel();
+addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') SFX.play('click'); });
+
+// ---------- the map ----------
+function begin(m) {
+  game = m; grid = S.parseMap(m.map); snap = null; snaps = []; units = []; routes.clear(); groups = {}; aims.clear(); marks.length = wrecks.length = events.length = 0; shots.clear(); fx.clear(); ruins.length = 0; alarm = { t: -1e9 }; pick = null; eco = null; sites = m.nodes; laying = ''; box = null; order = null; aiming = ''; kinds = Object.keys(m.units); items = [...kinds, ...Object.keys(m.rules.research.list)]; fogStart(); hideCard(); $('end').classList.add('hidden');
+  ground = TERRAIN.map(grid, T);
+  show('game'); resize(); mini.width = grid.w * 2; mini.height = grid.h * 2; miniBack = null; select([]);
+  me = m.seats.find((s) => s.id === myId); panel();
+  cam.x = (me.start.x + 0.5) * T - VW / 2; cam.y = (me.start.y + 0.5) * T - VH / 2; clampCam();
+}
+function clampCam() {
+  const fit = (v, view, size) => (size <= view ? (size - view) / 2 : Math.max(0, Math.min(size - view, v)));
+  cam.x = fit(cam.x, VW, grid.w * T); cam.y = fit(cam.y, VH, grid.h * T);
+}
+// zoom: how many screen pixels one art pixel takes. 0 = the usual one. Even numbers are the sharpest.
+const ZOOMS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6]; let zoom = ZOOMS.find((z) => z === +localStorage.getItem('bc_zoom')) || 0, wheel = 0; const USUAL = 2.5;
+function setZoom(z, x = innerWidth / 2, y = (innerHeight - BAR_H) / 2) { // keeps the spot under (x, y) where it is
+  if (!game) return; const wx = cam.x + x / scale, wy = cam.y + y / scale; zoom = z; localStorage.setItem('bc_zoom', z); resize(); cam.x = wx - x / scale; cam.y = wy - y / scale; clampCam();
+}
+const zoomBy = (d, x, y) => { let i = ZOOMS.indexOf(scale) + d; setZoom(ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i))], x, y); };
+cv.addEventListener('wheel', (e) => { if (!game) return; e.preventDefault(); wheel += e.deltaMode ? e.deltaY * 40 : e.deltaY; if (Math.abs(wheel) >= 60) { zoomBy(wheel < 0 ? 1 : -1, e.clientX, e.clientY); wheel = 0; } }, { passive: false });
+$('zIn').onclick = () => zoomBy(1); $('zOut').onclick = () => zoomBy(-1);
+function resize() {
+  const w = innerWidth, h = innerHeight - (screen === 'game' ? BAR_H : 0);
+  const s = zoom || USUAL, vw = Math.ceil(w / s), vh = Math.ceil(h / s);
+  if (s === scale && cv.width === vw * FINE && cv.height === vh * FINE) return;
+  scale = s; $('zoom').textContent = `Zoom ${s}x`; VW = vw; VH = vh; cv.width = vw * FINE; cv.height = vh * FINE; ctx.setTransform(FINE, 0, 0, FINE, 0, 0);
+  cv.style.width = vw * s + 'px'; cv.style.height = vh * s + 'px';
+  ctx.imageSmoothingEnabled = false;
+}
+
+// ---------- the field: robots, smoothed between snapshots ----------
+const DELAY = 3.2; // ticks behind the server, so there is always a next snapshot to move towards
+let items = [], me = null, kinds = [], miniBack = null; const mini = $('mini'), aims = new Map(), marks = [];
+const shots = new Map(), wrecks = [], events = [], FOE = '#ff5a4a', NAMES = ['Blue', 'Red', 'Green', 'Gold']; // shots: each robot's last one. events: what happened, waiting for the moment on screen to catch up
+const lift = (kind) => { const d = UNITS.def[kinds[kind]]; return d.alt ? d.alt * 1.2 : 0; }; // a flyer's position is its body, so its ground spot is lower
+const def = (u) => game.units[kinds[u.kind]];
+function onSnap(m) {
+  const at = performance.now() - m.k * 1000 / S.TICK; offset = snaps.length ? Math.min(offset + 0.5, at) : at; // the fastest arrival is the truest clock
+  snap = m; m.by = new Map(m.u.map((u) => [u[0], u])); snaps.push(m); for (const e of m.fx) if (e[0] === 'x') fall(e); else events.push(e); if (snaps.length > 8) snaps.shift();
+}
+function place(now) {
+  if (!snaps.length) return; const k = (now - offset) * S.TICK / 1000 - DELAY; let i = snaps.length - 1; while (i > 0 && snaps[i].k > k) i--;
+  const a = snaps[i], b = snaps[i + 1] || a, f = b === a ? 0 : Math.max(0, Math.min(1, (k - a.k) / (b.k - a.k)));
+  while (events.length && events[0][1] <= k) happen(events.shift(), now, k);
+  units = b.u.map((q) => { const p = a.by.get(q[0]) || q, turn = ((q[5] - p[5] + 384) & 255) - 128; return { id: q[0], kind: q[1], seat: q[2], x: p[3] + (q[3] - p[3]) * f, y: p[4] + (q[4] - p[4]) * f, a: (p[5] + turn * f) / 128 * Math.PI, moving: !!(q[6] & 1), hold: !!(q[6] & 2), patrol: !!(q[6] & 4), bare: !!(q[6] & 8), load: q[6] & 16 ? 'ore' : q[6] & 32 ? 'oil' : null, digging: !!(q[6] & 64), hacked: !!(q[6] & 128), hp: q[7], foe: q[8], cargo: q[9] || 0 }; });
+  byId = new Map(units.map((u) => [u.id, u])); let lost = false; for (const id of sel) { const u = byId.get(id); if (u && !mine(u)) { sel.delete(id); lost = true; } } if (lost) panel(); /* hacked away, or given back */ for (const s of shots.values()) { const f = thing(s.foe); if (f) [s.x, s.y] = heart(f); }
+}
+let byId = new Map();
+// ---------- effects and where their sounds come from ----------
+function ear(x, y, far) { // how a sound at this place reaches you: from the left or right, quieter to the sides and gone `far` map units off screen
+  const dx = (x - cam.x) / VW * 2 - 1, dy = (y - cam.y) / VH * 2 - 1, off = Math.hypot(Math.max(0, Math.abs(dx) - 1) * VW / 2, Math.max(0, Math.abs(dy) - 1) * VH / 2); return off >= far ? null : { pan: Math.max(-1, Math.min(1, dx)) * 0.7, vol: (1 - 0.3 * Math.min(1, Math.hypot(dx, dy) / 1.4)) * (1 - off / far) };
+}
+const say = (name, x, y, far = 60) => { const q = ear(x, y, far); if (q) SFX.play(name, q); }, fx = FX.make(say, (x, y) => { const q = ear(x, y, 80); return q ? q.vol : 0; });
+const middle = (f) => (f.bld ? { x: f.x, y: f.y, z: f.size * 0.5 } : def(f).air ? { x: f.x, y: f.y + lift(f.kind), z: lift(f.kind) } : { x: f.x, y: f.y, z: def(f).size * 0.7 }), whereIs = (id) => () => { const f = thing(id); return f ? middle(f) : null; }; // the middle of what you see, as a spot on the ground and a height
+function ambient(u, sec, dt) { // dust behind heavy robots, a Titan's footsteps, smoke from the badly damaged
+  const d = def(u), id = kinds[u.kind], p = middle(u), bad = u.hp < 25; if (u.hp < 50 && Math.random() < dt * (bad ? 7 : 2.5)) fx.hurt(p.x, p.y, p.z, bad); if (!u.moving || d.air) return;
+  const stride = UNITS.def[id].stride; if (stride) { const n = (sec + u.id * 0.37) / stride * 2; if (Math.floor(n) !== Math.floor(n - dt / stride * 2)) { fx.dust(u.x, u.y, id === 'titan' ? 5 : 2, d.size * 0.6); say(id === 'titan' ? 'stomp' : 'step', u.x, u.y, 40); } } else if (d.size >= 10 && Math.random() < dt * d.speed * 0.07) fx.dust(u.x - Math.cos(u.a) * d.size * 0.7, u.y - Math.sin(u.a) * d.size * 0.5);
+}
+function happen(e, now, k) { // see snapshot() in sim.js for what each event holds
+  const t = now - (k - e[1]) * 1000 / S.TICK;
+  if (e[0] === 's') { const u = byId.get(e[2]), f = thing(e[3]), gun = !u && sites.find((s) => s.id === e[2]); if (gun && f) { gun.shot = { t, to: heart(f), foe: e[3] }; const g = GUNS[gun.kind], p = heart(f), L = Math.hypot(p[0] - gun.x, p[1] - gun.y) || 1; fx.shot(gun.kind, { x: gun.x + (p[0] - gun.x) / L * g.out, y: gun.y + (p[1] - gun.y) / L * g.out * 0.7, z: g.up }, whereIs(e[3])); } if (!u) return; const [x, y] = f ? heart(f) : [u.x, u.y], old = shots.get(u.id); shots.set(u.id, { t, foe: e[3], x: f || !old ? x : old.x, y: f || !old ? y : old.y }); fx.shot(kinds[u.kind], middle(u), whereIs(e[3])); }
+  else if (e[0] === 'd') { const [, , id, kind, seat, x, y, a] = e, r = a / 128 * Math.PI; wrecks.push({ t, kind, seat, x, y, face: Math.round(BLD.aimAt(Math.cos(r), Math.sin(r)) / 45) * 45 }); shots.delete(id); aims.delete(id); { const h = lift(kind); fx.death(game.units[kinds[kind]].size, x, y + h, h, S.COLORS[seat]); } if (sel.delete(id)) panel(); } // eight directions are enough for a wreck
+  else if (e[0] === 'n') { const n = sites.find((s) => s.id === e[2]); if (!n) return; n.left = e[3]; say('dig', n.x, n.y, 40); if (n.type === 'ore') fx.chips(n.x, n.y); if (!n.left && n.type === 'ore') { sites = sites.filter((s) => s !== n); if (pick === n) choose(null); } else if (pick && (pick === n || pick.id === n.pump)) panel(); }
+  else if (e[0] === 'l') { const b = sites.find((s) => s.id === e[3]); if (b) fx.lights(b.size, b.x, b.y, '#4fdcff'); if (own(b)) { SFX.play('upgrade'); toast('Upgraded: ' + game.buildings[b.kind].tiers[b.tier], false, true); } }
+  else if (e[0] === 'r') { if (e[2] === me.seat) { const n = eco ? eco.tech[e[3]] : 0; SFX.play('tech'); toast(`${game.rules.research.list[e[3]].name} research finished`, false, true); } }
+  else if (e[0] === 'm') { if (e[2] === me.seat) { toast(e[3]); SFX.play('no'); } }
+  else if (e[0] === 'b') { if (me && e[2] === me.seat) SFX.play('built'); fx.after(0.1, () => { const u = byId.get(e[3]); if (u) fx.lights(def(u).size, u.x, u.y + lift(u.kind), '#74f05a', 5); }); }
+  else if (e[0] === 'c') { const b = sites.find((s) => s.id === e[3]); if (b) { fx.lights(b.size, b.x, b.y, '#74f05a'); fx.dust(b.x, b.y, 8, b.size); } if (own(b)) { SFX.play('ready'); toast(siteName(b) + ' finished', false, true); } }
+  else if (e[0] === 'q') { if (e[2] === me.seat) finish(false, e[3]); else toast(`${nameOf(e[2])} is out of the game`, false, true); }
+  else if (e[0] === 'v') { if (e[2] === me.seat) finish(true, e[3]); else { endTable(e[3]); if (e[2] >= 0) toast(`${nameOf(e[2])} has won`, true, true); } }
+  else if (e[0] === 'w') toast(e[2] < 0 ? 'Nobody is left standing' : `${NAMES[e[2]]} wins with ${e[3]} robot${e[3] === 1 ? '' : 's'} left`, true, e[2] === me.seat);
+}
+
+// ---------- losing buildings, and the end ----------
+const ruins = []; let alarm = { t: -1e9 }; // ruins: fallen buildings, for as long as they show. alarm: the last time and place my buildings were hit
+const nameOf = (seat) => { const n = game.seats[seat].name || 'Player'; return n === NAMES[seat] ? n : `${n} (${NAMES[seat]})`; }, thing = (id) => byId.get(id) || sites.find((s) => s.bld && s.id === id);
+function fall(e) { const [, , id, kind, seat, x, y, tier] = e, size = game.buildings[kind].size; ruins.push({ t: performance.now(), tier, id, kind, seat, x, y, size }); fx.collapse(size, x, y, S.COLORS[seat]); if (own({ bld: true, seat })) toast(`${game.buildings[kind].name} destroyed`); }
+const GUNS = { turret: { fx: 'shot', up: 14, out: 11 }, flak: { fx: 'flak', up: 15, out: 9 }, siege: { fx: 'lob', up: 18, out: 16 } }; // up, out: where the shot leaves the gun
+function endTable(l) { // how everybody did, see scores() in sim.js
+  if (!l) return; const row = (cells, tag, color) => { const r = document.createElement('tr'); for (const c of cells) { const d = document.createElement(tag); d.textContent = c; if (color) d.style.color = color; r.append(d); } return r; };
+  $('endTable').replaceChildren(row(['Player', 'Gathered', 'Built', 'Lost', 'Destroyed', 'Buildings razed'], 'th'), ...l.map(([seat, ...n]) => row([game.seats[seat].name + (game.seats[seat].level ? ` (${game.seats[seat].level})` : ''), ...n.map((v) => v.toLocaleString())], 'td', S.COLORS[seat])));
+}
+function finish(won, l) { endTable(l); if (!won) fogOff = true; $('end').classList.toggle('lost', !won); $('endTitle').textContent = won ? 'VICTORY' : 'DEFEAT'; const secs = Math.floor(snap.k / S.TICK); $('endText').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}. ` + (won ? 'Every enemy base has been destroyed.' : 'Your last building has been destroyed.'); $('end').classList.remove('hidden'); SFX.play(won ? 'win' : 'lost'); }
+function hitAlarm(b, now) { if (now - alarm.t > 12000) { toast('Your base is under attack'); SFX.play('alarm'); alarm = { t: now, x: b.x, y: b.y }; } }
+function ruin(r, ox, oy, age, sec) { // it drops into its own dust while the blasts go off, then lies there and fades
+  const x = ox + r.x, y = oy + r.y, down = Math.min(1, age / 0.9), c = S.COLORS[r.seat];
+  if (down < 1) { ctx.save(); ctx.beginPath(); ctx.rect(x - 60, y - 120, 120, 120 + r.size * 0.75); ctx.clip(); BLD.draw(ctx, { id: r.kind, from: r.tier - 1, to: r.tier, p: 1 }, c, x + Math.sin(age * 60), y + down * down * r.size * 1.8, sec); ctx.restore(); }
+  if (age > 0.35) { ctx.globalAlpha = Math.min(1, (age - 0.35) * 2, Math.max(0, (14 - age) / 3)); const i = r.size < 12 ? 0 : r.size < 17 ? 1 : 2; BLD.draw(ctx, { id: 'rubble', from: i - 1, to: i, p: 1 }, c, x, y, sec); ctx.globalAlpha = 1; }
+  for (let k = 0; k < 6; k++) if (age > k * 0.13) UNITS.boom(ctx, x + (P3D.hash(k, r.id, 1) - 0.5) * r.size * 2, y - P3D.hash(k, r.id, 2) * r.size, age - k * 0.13, r.size * 0.75);
+}
+function burn(s, x, y, sec) { // fires on a damaged building: more of them the worse it is
+  const n = s.hp > 66 ? 0 : s.hp > 33 ? 2 : 4, r = game.buildings[s.kind].size;
+  for (let k = 0; k < n; k++) { const X = x + (P3D.hash(k, s.id, 1) - 0.5) * r * 1.6, Y = y - r * 0.2 - P3D.hash(k, s.id, 2) * r * 0.8;
+    for (let j = 0; j < 7; j++) { const a = (sec * 1.6 + P3D.hash(j, k, 3)) % 1, w = a < 0.5 ? 2 : 1; px(X + (P3D.hash(j, k, 4) - 0.5) * 6 * (1 - a), Y - a * 9, ['#fff0a8', '#ffb43c', '#ff6a2a', '#a03418'][Math.floor(a * 4)], w, w); }
+    for (let j = 0; j < 4; j++) { const a = (sec * 0.5 + j / 4 + k * 0.13) % 1; px(X + a * 7, Y - 8 - a * 20, `rgba(50,46,52,${0.55 * (1 - a)})`, 3, 3); } }
+}
+
+// ---------- buildings, ore and oil ----------
+let sites = [], pick = null, eco = null, queueKey = '', laying = '', menuKey = ''; // laying: the kind of building being placed. sites: buildings, seams and wells. pick: the one selected (never together with robots). eco: my money and what my buildings are doing
+const own = (b) => !!(b && b.bld && me && b.seat === me.seat), base = () => sites.find((b) => own(b) && b.kind === 'hq'), siteName = (s) => (s.bld ? (game.buildings[s.kind].tiers || [])[s.tier] || game.buildings[s.kind].name : s.type === 'ore' ? 'Ore seam' : 'Oil well');
+function onSites(l) { // the buildings I can see, see sites() in sim.js
+  const old = new Map(sites.map((s) => [s.id, s])), wells = new Map();
+  const made = l.map(([id, kind, seat, x, y, tier, done, state, node, hp, up, foe]) => { if (node && state !== 1) wells.set(node, id); const was = old.get(id); if (was && hp < was.hp && own(was)) hitAlarm(was, performance.now()); return Object.assign(was || { id, bld: true }, { hp, up, foe, size: game.buildings[kind].size, kind, seat, x, y, tier, done, state }, S.foot(game.buildings[kind].size)); });
+  sites = [...made, ...sites.filter((s) => !s.bld)]; for (const n of sites) if (!n.bld) n.pump = wells.get(n.id) || 0;
+  if (pick && !sites.includes(pick)) choose(null); else if (pick) panel(); else menu();
+}
+const KEYS = 'QERTGZCYUJKLMN', ORDER = ['supply', 'gas', 'barracks', 'refinery', 'hq', 'turret', 'flak', 'armory', 'radar', 'factory', 'repair', 'airfield', 'siege'], owns = (needs) => Object.entries(needs || {}).every(([k, l]) => sites.some((b) => own(b) && b.kind === k && b.state === 0 && b.tier + 1 >= l)), needText = (needs) => 'Needs a ' + Object.entries(needs).map(([k, l]) => (l > 1 ? `level ${l} ` : '') + game.buildings[k].name).join(' and a '), UPKEY = 'V', nextTier = (b) => (own(b) && b.state === 0 && (game.buildings[b.kind].upgrades || [])[b.tier]) || null, makes = (b) => own(b) && b.state === 0 && Object.values(game.units).some((u) => u.time && u.at === game.buildings[b.kind].name);
+function choices() { // what the Q, E, R... buttons offer: buildings for workers, robots for a building
+  if (!game || !me) return []; const list = (o, ok) => Object.keys(o).filter((k) => o[k].time && ok(o[k])).map((k) => ({ kind: k, d: o[k] }));
+  const next = nextTier(pick); if (pick) return [...studies(), ...(makes(pick) ? Object.entries(game.units).filter(([, d]) => d.at === game.buildings[pick.kind].name).map(([kind, d]) => ({ kind, d, bot: true, locked: !d.time || d.level > pick.tier + 1 })).sort((a, b) => a.d.level - b.d.level || a.d.ore + a.d.oil - b.d.ore - b.d.oil) : []), ...(next ? [{ kind: 'up', up: true, d: { ...next, bandwidth: 0, name: pick.up ? 'Cancel upgrade' : 'Upgrade', does: `Turns it into a ${game.buildings[pick.kind].tiers[pick.tier + 1]}: tougher, ${makes(pick) && pick.kind !== 'hq' ? `and it unlocks level ${pick.tier + 2} robots` : next.weapon ? 'with a stronger gun and more range' : next.bandwidth ? `and it gives ${next.bandwidth} bandwidth` : 'and it unlocks better upgrades elsewhere'}.` } }] : [])]; // weakest first, with the ones still locked
+  return sel.size && diggers().length === sel.size ? list(game.buildings, () => true).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).map((c) => ({ ...c, site: true })) : [];
+}
+function studies() { // what the selected building can research: the next level of each thing
+  const R = game.rules.research; if (!own(pick) || pick.state || pick.kind !== R.at || !eco) return [];
+  return Object.entries(R.list).map(([kind, r]) => { const n = eco.tech[kind], next = r.levels[n]; return { kind, bot: true, study: true, done: !next, d: { ore: 0, oil: 0, ...next, bandwidth: 0, level: n + 1, name: next ? `${r.name} ${n + 1}` : `${r.name} complete`, does: r.does } }; });
+}
+const lacks = (d) => (!eco || eco.ore < d.ore ? 'Not enough ore' : eco.oil < d.oil ? 'Not enough oil' : pick && d.bandwidth && eco.used + d.bandwidth > eco.cap ? 'Not enough bandwidth: build a Signal Relay' : '');
+function whyNot(c) { // '' if it can be made right now
+  if (c.up && pick.up) return ''; if (c.done) return 'That is fully researched'; if (c.study && eco.b.some((q) => q[1].some((k) => items[k] === c.kind))) return 'That is being worked on already'; if (!c.bot && c.d.needs && !owns(c.d.needs)) return needText(c.d.needs); if (c.study && c.d.needs && !owns(c.d.needs)) return needText(c.d.needs); if (c.locked) return `${c.d.name} is locked: it needs a level ${c.d.level} ${game.buildings[pick.kind].name}`; const b = pick && eco && eco.b.find((q) => q[0] === pick.id);
+  return lacks(c.d) || (!c.up && b && b[1].length >= game.economy.queue ? 'That building has enough to do' : '');
+}
+function facade(kind, tier) { const c = document.createElement('canvas'), v = BLD.paint(kind, tier - 1, tier, 1, 0, S.COLORS[me.seat]); c.width = v.w; c.height = v.h; c.getContext('2d').drawImage(v.cv, 0, 0); return c; }
+const portrait = (kind) => trim(face(kind));
+function trim(c, W = 66, H = 54) { // a picture without the empty space round it, no bigger than W x H
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 200) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const o = document.createElement('canvas'), k = Math.min(1, W / (x1 - x0 + 1), H / (y1 - y0 + 1)); o.width = Math.max(1, x1 - x0 + 1); o.height = Math.max(1, y1 - y0 + 1); o.getContext('2d').drawImage(c, -x0, -y0); o.style.width = o.width * k + 'px'; o.style.height = o.height * k + 'px'; return o;
+}
+function icon(kind) { // a robot's portrait, or for research the robot it helps
+  return portrait(kinds.includes(kind) ? kind : { weapons: 'rocket', armour: 'shield' }[kind] || 'worker');
+}
+function siteButton(c, i) { const b = document.createElement('button'), k = document.createElement('b'), p = facade(c.kind, 0), v = trim(p, 50, 42); b.className = 'site'; k.textContent = KEYS[i]; b.append(v, k); b.setAttribute('aria-label', c.d.name); return b; }
+// the card over the buttons: what it is, what it costs, and why it can't be had yet
+const HITS = { ground: 'ground', air: 'flyers', both: 'ground and flyers' }; let carded = null; function hideCard() { carded = null; $('card').classList.add('hidden'); }
+function showCard(c, el) {
+  carded = { c, el }; const card = $('card'), add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; card.append(e); return e; }; card.replaceChildren(); add('h3', c.d.name);
+  const cost = add('div', '', 'cost'); for (const [type, v, have] of [['ore', c.d.ore, eco && eco.ore], ['oil', c.d.oil, eco && eco.oil], ['band', c.d.bandwidth && pick ? c.d.bandwidth : 0, 1e9]]) if (v && !(c.up && pick.up)) { const e = document.createElement('em'), i = document.createElement('i'); i.className = type; if (have < v) e.className = 'short'; e.append(i, v + ' ' + (type === 'band' ? 'bandwidth' : type)); cost.append(e); } if (c.d.time && !(c.up && pick.up)) { const e = document.createElement('em'); e.textContent = c.d.time + ' s'; cost.append(e); }
+  add('p', c.up && pick.up ? 'Stops the upgrade and gives everything back.' : c.d.does); const w = c.d.weapon; if (w && w.damage) add('p', `${w.damage} damage every ${w.every} s, range ${w.range}, hits ${HITS[w.hits]}`); if (c.bot && !c.study) add('p', `Health ${c.d.health}, speed ${c.d.speed}`); else if (c.site) add('p', `Health ${c.d.health}${c.d.bandwidth ? `, gives ${c.d.bandwidth} bandwidth` : ''}`);
+  const why = whyNot(c); if (why) add('p', why, 'why'); card.classList.remove('hidden'); const r = el.getBoundingClientRect(); card.style.left = Math.max(8, Math.min(innerWidth - 310, r.left + r.width / 2 - 150)) + 'px';
+}
+function botButton(c, i) { // a picture, the name, what it costs and its key
+  const b = document.createElement('button'), n = document.createElement('span'), cost = document.createElement('small'), k = document.createElement('b'); b.className = 'bot' + (c.locked ? ' locked' : ''); n.textContent = c.d.name;
+  if (c.done) cost.textContent = 'Done'; else if (c.locked) cost.textContent = 'Level ' + c.d.level; else { k.textContent = c.up ? UPKEY : KEYS[i]; if (!(c.up && pick.up)) for (const [type, v] of [['ore', c.d.ore], ['oil', c.d.oil]]) if (v) { const s = document.createElement('i'), t = document.createElement('em'); s.className = type; t.className = type; t.textContent = v; cost.append(s, t); } }
+  const pic = document.createElement('div'); pic.className = 'pic'; pic.append(c.up ? trim(facade(pick.kind, pick.tier + 1)) : icon(c.kind)); if (c.up) b.classList.add('up'); b.append(pic, n, cost, k); return b;
+}
+function choice(i) { // i: a place in the row, or 'up'
+  const c = i === 'up' ? choices().find((q) => q.up) : choices()[i]; if (!c || (c.up && i !== 'up')) return; const why = whyNot(c); if (why) { toast(why); SFX.play('no'); return; }
+  if (c.up) send({ t: 'cmd', k: pick.up ? 'cancel' : 'upgrade', at: pick.id, up: true }); else if (pick) send({ t: 'cmd', k: 'build', at: pick.id, kind: c.kind }); else { laying = laying === c.kind ? '' : c.kind; aiming = ''; panel(); }
+}
+function menu() {
+  const l = choices(), stop = own(pick) && pick.state > 0; if (!l.length) laying = ''; const key = [l.map((c) => c.kind + !!c.locked + (c.study ? c.d.level + '' + c.done : '') + (c.up ? pick.kind + pick.tier + !!pick.up : '')).join(), stop, me && me.seat].join('|');
+  if (key !== menuKey) { menuKey = key; hideCard(); $('make').replaceChildren(...l.map((c, i) => { if (c.site) { const b = siteButton(c, i); b.onclick = () => { b.blur(); choice(i); }; return b; } if (c.bot) { const b = botButton(c, i); b.onclick = () => { b.blur(); choice(i); }; return b; } if (c.up) { const b = botButton(c, i); b.onclick = () => { b.blur(); choice('up'); }; return b; } const b = document.createElement('button'), s = document.createElement('small'); s.textContent = `${c.d.ore} ore${c.d.oil ? `, ${c.d.oil} oil` : ''}, ${c.d.time} s`; b.append(`${c.d.name} (${KEYS[i]})`, document.createElement('br'), s); b.title = c.d.does; b.onclick = () => { b.blur(); choice(i); }; return b; }));
+    if (stop) { const b = document.createElement('button'); b.textContent = 'Cancel it'; b.title = 'Gives back everything it cost'; b.onclick = () => { if (pick) send({ t: 'cmd', k: 'cancel', at: pick.id }); }; $('make').append(b); } }
+  [...$('make').children].forEach((b, i) => { if (l[i]) { const c = l[i], why = whyNot(c); b.classList.toggle('poor', !!why); b.setAttribute('aria-disabled', !!why); b.title = ''; b.onmouseenter = () => showCard(choices()[i] || c, b); b.onmouseleave = hideCard; if (c.bot || c.up) { for (const e of b.querySelectorAll('em')) e.classList.toggle('short', !eco || eco[e.className.split(' ')[0]] < c.d[e.className.split(' ')[0]]); } b.classList.toggle('on', laying === l[i].kind); } }); if (carded && carded.el.isConnected) { const c = l.find((q) => q.kind === carded.c.kind); if (c) showCard(c, carded.el); }
+}
+function spotFor(kind, x, y) { // where the building being placed would stand, and whether it fits (the server checks again)
+  if (kind === 'gas') { const n = sites.filter((s) => s.type === 'oil' && !s.pump && s.left > 0 && !sites.some((b) => b.state === 1 && b.x === Math.round(s.x) && b.y === Math.round(s.y))).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; return n && Math.hypot(n.x - x, n.y - y) < 30 ? { x: n.x, y: n.y, ok: true } : { x, y, ok: false }; }
+  return S.plot(grid, sites.filter((s) => !s.bld), sites.filter((s) => s.bld), game.buildings[kind].size, x, y);
+}
+function lay(x, y, add) {
+  const p = spotFor(laying, x, y), why = lacks(game.buildings[laying]) || (p.ok ? '' : laying === 'gas' ? 'An Oil Pump has to stand on a free oil well' : 'There is no room for that here'); if (why) { toast(why); SFX.play('no'); return; }
+  send({ t: 'cmd', k: 'place', ids: [...sel], kind: laying, x: p.x, y: p.y, add: !!add }); SFX.play('place'); if (!add) { laying = ''; panel(); }
+}
+let lines = null; function gridPattern() { // one square's worth of slanted lines, repeated over the view
+  const w = S.SQ.x * 2 * FINE, h = S.SQ.y * 2 * FINE, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w; c.height = h; g.fillStyle = '#d8ecff'; for (let x = 0; x < w; x++) { const y = Math.floor(x / 2); g.fillRect(x, y, 1, 1); g.fillRect(x, h - 1 - y, 1, 1); } return ctx.createPattern(c, 'repeat');
+}
+function square(x, y, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x - S.SQ.x + 0.5, y); ctx.lineTo(x, y - S.SQ.y + 0.25); ctx.lineTo(x + S.SQ.x - 0.5, y); ctx.lineTo(x, y + S.SQ.y - 0.25); ctx.fill(); }
+function drawGrid(ox, oy, p) { // while placing: a light grid, the squares in use, and the ones this would take
+  lines = lines || gridPattern(); ctx.save(); ctx.globalAlpha = 0.16; const X = ox + grid.w * T / 2, Y = oy + grid.h * T / 2; ctx.translate(X, Y); ctx.scale(1 / FINE, 1 / FINE); ctx.fillStyle = lines; ctx.fillRect(-X * FINE, -Y * FINE, VW * FINE, VH * FINE); ctx.restore();
+  for (const s of sites) if (s.bld) for (const c of S.snap(grid, s.size, s.x, s.y).cells) square(ox + c.x, oy + c.y, 'rgba(255,180,60,0.13)');
+  for (const c of p.cells || S.snap(grid, game.buildings[laying].size, p.x, p.y).cells) square(ox + c.x, oy + c.y, (p.cells ? c.ok : p.ok) ? 'rgba(116,240,90,0.38)' : 'rgba(255,70,50,0.45)');
+}
+const ghostCv = document.createElement('canvas');
+function ghost(kind, color, x, y, bad) { // a see-through building, red where it can't go
+  const v = BLD.sprite({ id: kind, from: -1, to: 0, p: 1 }, color, 0), g = ghostCv.getContext('2d'); ghostCv.width = v.w; ghostCv.height = v.h; g.drawImage(v.cv, 0, 0); if (bad) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(255,50,40,0.6)'; g.fillRect(0, 0, v.w, v.h); }
+  ctx.globalAlpha = 0.55; ctx.drawImage(ghostCv, Math.round((x - v.ox) * FINE) / FINE, Math.round((y - v.oy) * FINE) / FINE, v.w / FINE, v.h / FINE); ctx.globalAlpha = 1;
+}
+function siteAt(x, y) { for (const s of [...sites].sort((a, b) => b.y - a.y)) { if (!s.bld && s.pump) continue; const r = s.bld ? game.buildings[s.kind].size : s.type === 'ore' ? 9 : 13, up = s.bld ? r * 2 : r * 1.2; if (Math.abs(x - s.x) < r * 1.3 && y < s.y + r * 0.8 && y > s.y - up) return s; } return null; }
+const diggers = () => units.filter((u) => sel.has(u.id) && def(u).gathers), digAt = (x, y) => { const s = siteAt(x, y); return s && (!s.bld || (own(s) && (s.state > 0 || s.hp < 100 || game.buildings[s.kind].drop || s.kind === 'gas'))) ? s : null; };
+function choose(s) { sel = new Set(); aiming = laying = ''; pick = s; if (s) SFX.play('select'); panel(); }
+const friendAt = (x, y) => under(x, y, (u) => mine(u) && !sel.has(u.id)); // one of mine that the selected robots could follow
+function followIt(u) { send({ t: 'cmd', k: def(u).carries && [...sel].some((id) => { const q = byId.get(id); return q && !def(q).air; }) ? 'board' : 'follow', ids: [...sel], lead: u.id }); SFX.play('order'); marks.push({ x: u.x, y: u.y, t: performance.now(), c: WATCH }); }
+function sendDig(s, add) { // workers gather there, or put a pump on a free oil well; any others in the selection just walk over
+  const w = diggers(), rest = [...sel].filter((id) => !w.some((u) => u.id === id)), ids = w.map((u) => u.id), bare = s.type === 'oil' && !s.pump, plan = bare && sites.find((b) => b.state === 1 && b.kind === 'gas' && Math.hypot(b.x - s.x, b.y - s.y) < 2);
+  if (bare && !plan) { const why = lacks(game.buildings.gas); if (why) { toast(why); SFX.play('no'); return; } send({ t: 'cmd', k: 'place', ids, kind: 'gas', x: s.x, y: s.y, add: !!add }); } else send({ t: 'cmd', k: 'gather', ids, node: (plan || s).id }); if (rest.length) send({ t: 'cmd', k: 'move', ids: rest, pts: [[s.x, s.y]] });
+  SFX.play('order'); marks.push({ x: s.x, y: s.y, t: performance.now(), c: '#ffc83a' });
+}
+function setRally(x, y) { const s = digAt(x, y), n = s && s !== pick ? s : null; send({ t: 'cmd', k: 'rally', at: pick.id, node: n ? n.id : undefined, pts: [[x, y]] }); SFX.play('order'); marks.push({ x: n ? n.x : x, y: n ? n.y : y, t: performance.now(), c: '#ffc83a' }); }
+const idlers = () => units.filter((u) => mine(u) && def(u).gathers && !u.moving && !u.digging && !u.foe && !routes.has(u.id) && still.get(u.id) > 1);
+const still = new Map(); let idleAt = 0; function nextIdle() { const l = idlers(); if (!l.length) return; const u = l[idleAt++ % l.length]; select([u.id]); look(u.x, u.y); } $('bIdle').onclick = nextIdle;
+function showEco() {
+  $('rOre').textContent = eco.ore; $('rOil').textContent = eco.oil; $('rBand').textContent = `${eco.used} / ${eco.cap}`; $('rBand').classList.toggle('full', eco.used >= eco.cap); if (pick) panel(); else menu();
+}
+function face(id) { const c = document.createElement('canvas'), d = UNITS.def[id], g = c.getContext('2d'), a = BLD.aimAt(-1, 0.7); c.width = c.height = 48 * FINE; g.scale(FINE, FINE); g.imageSmoothingEnabled = false; POOL.live = false; UNITS.draw(g, { id, face: a, aim: a, t: 1, bare: true }, S.COLORS[me.seat], 23, d.alt ? 26 + d.alt * 1.2 : 38); POOL.live = POOL.on; return c; }
+function sitePanel() { // what a selected building or seam shows in the bar
+  const maker = makes(pick), busy = maker || (own(pick) && pick.kind === game.rules.research.at), d = pick.bld ? game.buildings[pick.kind] : null, well = pick.bld ? sites.find((n) => n.pump === pick.id) : pick, mineB = eco && eco.b.find((b) => b[0] === pick.id), q = busy && mineB ? mineB[1] : [];
+  $('selName').textContent = siteName(pick) + (pick.bld && !own(pick) ? ` (${NAMES[pick.seat]})` : ''); $('selInfo').textContent = q.length ? '' : pick.state ? (pick.state === 1 ? 'Waiting for its worker to arrive.' : `${pick.done}% built.${pick.state === 3 ? ' Nobody is working on it: right click it with a worker.' : ''}`) : (d ? d.does : pick.type === 'ore' ? 'Workers dig ore here.' : 'Right click it with a worker to build an Oil Pump.') + (well && well.left != null ? ` ${well.left} left.` : '') + (maker ? ' Right click to choose where new robots go.' : '');
+  const key = pick.id + ':' + q.join(); if (key !== queueKey || !$('sel').children.length) { queueKey = key; $('sel').replaceChildren(...q.map((kind, i) => { const b = document.createElement('button'), bar = document.createElement('div'); b.className = 'chip' + (i ? '' : ' first'); bar.className = 'bar'; bar.append(document.createElement('div')); b.append(kinds[kind] ? face(kinds[kind]) : face({ weapons: 'rocket', armour: 'shield' }[items[kind]] || 'worker'), i ? 'next' : bar); b.title = 'Click to cancel and get the ore back'; b.onclick = () => send({ t: 'cmd', k: 'cancel', at: pick.id, i }); return b; })); }
+  const full = pick.bld ? (pick.tier ? d.upgrades[pick.tier - 1].health : d.health) : 0; $('sel').classList.toggle('many', q.length > 2 && innerWidth < 1450);
+  if (pick.bld && pick.state !== 1) $('selName').textContent += `  ${Math.ceil(pick.hp / 100 * full)} / ${full}${pick.up ? `  Upgrading ${pick.up}%` : ''}`; if (own(pick) && !pick.state && pick.hp < 100 && !q.length) $('selInfo').textContent += ' Damaged: right click it with a worker to repair it.';
+  const bar = $('sel').querySelector('.bar div'); if (bar) bar.style.width = mineB[2] + '%';
+}
+
+// ---------- selecting ----------
+const mine = (u) => me && u.seat === me.seat, heart = (u) => u.bld ? [u.x, u.y - game.buildings[u.kind].size * 0.5] : [u.x, u.y - (def(u).air ? 0 : def(u).size * 0.7)]; // the middle of what you see
+function under(x, y, which = mine) { let best = null, bd = 1e9; for (const u of units) if (which(u)) { const [a, b] = heart(u), d = Math.hypot(a - x, b - y) - def(u).size * 1.2; if (d < 3 && d < bd) { bd = d; best = u; } } return best; }
+const enemy = (u) => me && u.seat !== me.seat, healers = () => sel.size > 0 && [...sel].every((id) => { const u = byId.get(id), w = u && def(u).weapon; return w && w.heal; });
+const foeSite = (x, y) => { const s = siteAt(x, y); return s && s.bld && enemy(s) ? s : null; }, targetAt = (x, y) => under(x, y, enemy) || (!healers() && foeSite(x, y)) || (healers() ? under(x, y, (u) => mine(u) && u.hp < 100 && !sel.has(u.id)) : null); // what a right click there would attack (or repair)
+const inBox = (b, x, y) => units.filter((u) => { const [p, q] = heart(u); return mine(u) && p >= Math.min(b.x, x) && p <= Math.max(b.x, x) && q >= Math.min(b.y, y) && q <= Math.max(b.y, y); }).map((u) => u.id);
+function select(ids, how) { // how: 'add', or 'flip' for a shift-click on one that may already be selected
+  pick = null; laying = '';
+  if (!how) sel = new Set(ids); else for (const id of ids) if (how === 'flip' && sel.has(id)) sel.delete(id); else sel.add(id);
+  if (ids.length) SFX.play('select'); if (!sel.size) aiming = ''; panel();
+}
+function panel() { // the command bar: one button per kind selected; click it to keep only that kind
+  for (const id of ['cFight', 'cPatrol', 'cStop', 'cHold']) $(id).classList.toggle('hidden', !!pick); $('cDrop').classList.toggle('hidden', !!pick || !carriers().length); $('cDrop').classList.toggle('on', aiming === 'drop'); $('selInfo').textContent = ''; menu(); if (pick) { $('help').classList.add('hidden'); return sitePanel(); } queueKey = '';
+  const by = new Map(); for (const u of units) if (sel.has(u.id)) by.set(u.kind, (by.get(u.kind) || 0) + 1);
+  $('help').classList.toggle('hidden', by.size > 0); for (const id of ['cFight', 'cPatrol', 'cStop', 'cHold']) $(id).disabled = !by.size; $('cPatrol').classList.toggle('on', aiming === 'patrol'); $('cFight').classList.toggle('on', aiming === 'fight');
+  const n = [...by.values()].reduce((a, v) => a + v, 0), one = by.size === 1 && game.units[kinds[[...by.keys()][0]]]; $('selName').textContent = one ? one.name : n ? n + ' robots' : ''; if (one && n === 1) $('selInfo').textContent = one.does; if (one && one.carries) $('selInfo').textContent = `Carrying ${units.reduce((a, u) => a + (sel.has(u.id) ? u.cargo : 0), 0)} of ${one.carries * n}. Right click it with ground robots to load them.`;
+  $('sel').classList.toggle('many', by.size > 8); $('sel').replaceChildren(...[...by].sort((a, b) => a[0] - b[0]).map(([kind, n]) => {
+    const b = document.createElement('button'), id = kinds[kind]; b.className = 'chip'; b.append(face(id), '\u00d7' + n); b.title = game.units[id].name; b.onclick = () => select(units.filter((u) => u.kind === kind && sel.has(u.id)).map((u) => u.id)); return b;
+  }));
+}
+
+// ---------- orders ----------
+let box = null, order = null, aiming = '', lastClick = { t: 0 }; // box: a left drag; order: a right drag; aiming: 'patrol' or 'fight' was pressed, waiting for a click
+const mouse = { x: 0, y: 0 }, world = (e) => [cam.x + e.clientX / scale, cam.y + e.clientY / scale];
+const SHOW = { move: '#74f05a', patrol: '#4fdcff', fight: FOE, attack: FOE, drop: '#ffc83a' };
+function give(k, pts, add, foe) {
+  if (!sel.size) return; send({ t: 'cmd', k, ids: [...sel], pts, foe: foe && foe.id, add: !!add }); SFX.play(k === 'move' || k === 'fight' || k === 'attack' || k === 'drop' ? 'order' : k === 'patrol' ? 'patrol' : 'stop');
+  for (const p of pts || []) marks.push({ x: p[0], y: p[1], t: performance.now(), c: SHOW[k] }); if (aiming) { aiming = ''; panel(); }
+}
+const carriers = () => units.filter((u) => sel.has(u.id) && mine(u) && u.cargo);
+const far = (a, e) => Math.hypot(e.clientX - a.sx, e.clientY - a.sy);
+const aimFor = (k) => { laying = ''; aiming = aiming === k ? '' : k; panel(); }, strike = (foe) => give('attack', [heart(foe)], false, foe); $('cPatrol').onclick = () => aimFor('patrol'); $('cFight').onclick = () => aimFor('fight'); $('cDrop').onclick = () => aimFor('drop'); $('cStop').onclick = () => give('stop'); $('cHold').onclick = () => give('hold');
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+cv.addEventListener('mousedown', (e) => {
+  if (!game) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); const [x, y] = world(e);
+  if (e.button === 1) pan = { x: e.clientX, y: e.clientY };
+  else if (laying) { if (e.button === 0) lay(x, y, e.shiftKey); else { laying = ''; panel(); } }
+  else if (aiming) { const f = aiming === 'fight' && targetAt(x, y); if (f) strike(f); else give(aiming, [[x, y]], e.shiftKey); }
+  else if (e.button === 0) box = { x, y, sx: e.clientX, sy: e.clientY, live: false };
+  else if (e.button === 2 && makes(pick)) setRally(x, y);
+  else if (e.button === 2 && sel.size) order = { x, y, sx: e.clientX, sy: e.clientY, live: false };
+});
+addEventListener('mousemove', (e) => {
+  mouse.x = e.clientX; mouse.y = e.clientY; mouse.shift = e.shiftKey; if (box && far(box, e) > 6) box.live = true; if (order && far(order, e) > 30) order.live = true;
+  if (pan && game) { cam.x -= (e.clientX - pan.x) / scale; cam.y -= (e.clientY - pan.y) / scale; pan = { x: e.clientX, y: e.clientY }; clampCam(); }
+});
+addEventListener('mouseup', (e) => {
+  if (e.button === 1) pan = null; if (!game) { box = order = null; return; } const [x, y] = world(e);
+  if (e.button === 0 && box) {
+    const b = box; box = null;
+    if (b.live) { select(inBox(b, x, y), e.shiftKey && 'add'); return; }
+    const u = under(x, y), now = performance.now(); if (!u) { if (!e.shiftKey) choose(siteAt(x, y)); return; }
+    if (now - lastClick.t < 350 && lastClick.kind === u.kind) select(units.filter((o) => mine(o) && o.kind === u.kind && o.x > cam.x && o.x < cam.x + VW && o.y > cam.y && o.y < cam.y + VH).map((o) => o.id), e.shiftKey && 'add');
+    else select([u.id], e.shiftKey && 'flip');
+    lastClick = { t: now, kind: u.kind };
+  }
+  if (e.button === 2 && order) { const o = order; order = null; if (o.live) give('patrol', [[o.x, o.y], [x, y]], e.shiftKey); else { const f = targetAt(x, y), s = !f && diggers().length ? digAt(x, y) : null, pal = !f && !s && friendAt(x, y); if (f) strike(f); else if (s) sendDig(s, e.shiftKey); else if (pal) followIt(pal); else give('move', [[x, y]], e.shiftKey); } }
+});
+// the overview: left click looks there, right click sends there
+const onMini = (e) => { const r = mini.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * grid.w * T, (e.clientY - r.top) / r.height * grid.h * T]; };
+const look = (x, y) => { cam.x = x - VW / 2; cam.y = y - VH / 2; clampCam(); };
+mini.addEventListener('contextmenu', (e) => e.preventDefault());
+mini.addEventListener('mousedown', (e) => { if (!game) return; e.preventDefault(); const p = onMini(e); if (aiming) give(aiming, [p], e.shiftKey); else if (e.button === 2) { if (makes(pick)) setRally(...p); else give('move', [p], e.shiftKey); } else if (e.button === 0) look(...p); });
+mini.addEventListener('mousemove', (e) => { if (game && e.buttons === 1) look(...onMini(e)); });
+
+let lastGroup = { t: 0 };
+addEventListener('keydown', (e) => {
+  if (/INPUT|SELECT/.test(e.target.tagName)) return; if (!game) return; const n = /^Digit([1-9])$/.exec(e.code), set = e.ctrlKey || e.altKey || e.metaKey;
+  if (n) {
+    e.preventDefault(); if (e.repeat) return; const g = n[1];
+    if (set) { groups[g] = [...sel]; toast(sel.size ? `Group ${g}: ${sel.size} robot${sel.size > 1 ? 's' : ''}` : '', false, true); return; }
+    if (e.shiftKey) { groups[g] = [...new Set([...(groups[g] || []), ...sel])]; return; }
+    const l = units.filter((u) => (groups[g] || []).includes(u.id)); if (!l.length) return; select(l.map((u) => u.id)); // twice: go and look at them
+    if (lastGroup.g === g && performance.now() - lastGroup.t < 400) look(l.reduce((a, u) => a + u.x, 0) / l.length, l.reduce((a, u) => a + u.y, 0) / l.length); lastGroup = { g, t: performance.now() }; return;
+  }
+  if (set) return; keys[e.code] = true; if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return;
+  if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomBy(1); else if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomBy(-1); else if (e.code === 'Digit0') setZoom(0);
+  else if (e.code === 'KeyP' && sel.size) { laying = ''; aiming = 'patrol'; panel(); } else if (e.code === 'KeyF' && sel.size) { laying = ''; aiming = 'fight'; panel(); } else if (e.code === 'Key' + UPKEY) choice('up'); else if (e.code === 'KeyU' && carriers().length) aimFor('drop'); else if (/^Key[QERTGZCYUJKLMN]$/.test(e.code)) choice(KEYS.indexOf(e.code[3])); else if (e.code === 'KeyI') nextIdle(); else if (e.code === 'KeyB' && base()) { const b = base(); if (pick === b) look(b.x, b.y); choose(b); } else if (e.code === 'KeyX') give('stop'); else if (e.code === 'KeyH') give('hold');
+  else if (e.code === 'Escape') { if (laying) { laying = ''; panel(); } else if (aiming) { aiming = ''; panel(); } else if (order) order = null; else choose(null); }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; pan = box = order = null; });
+
+// ---------- drawing ----------
+const px = (x, y, c, w = 1, h = 1) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); };
+function ring(x, y, r, c) { const n = Math.ceil(r * 5); for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; px(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.55, c); } }
+function dashes(x, y, X, Y, c, t) { const d = Math.hypot(X - x, Y - y), run = (t * 14) % 8; for (let i = run; i < d; i += 8) for (let j = 0; j < 3 && i + j < d; j++) px(x + (X - x) * (i + j) / d, y + (Y - y) * (i + j) / d, c); }
+const flag = (x, y, c) => { px(x - 2, y - 1, '#0a0b14', 5, 3); px(x - 1, y - 2, '#0a0b14', 3, 5); px(x - 1, y, c, 3, 1); px(x, y - 1, c, 1, 3); };
+const GO = '#74f05a', WATCH = '#4fdcff';
+function drawRoutes(ox, oy, t) { // one line per order, not per robot
+  const by = new Map(); for (const u of units) { const r = sel.has(u.id) && routes.get(u.id); if (!r) continue; const g = by.get(r.no) || { r, x: 0, y: 0, n: 0 }; g.x += u.x; g.y += u.y; g.n++; if (r.pts.length > g.r.pts.length) g.r = r; by.set(r.no, g); }
+  for (const { r, x, y, n } of by.values()) { const c = r.patrol ? WATCH : r.fight ? FOE : GO; let p = r.patrol ? r.pts[0] : [x / n, y / n]; for (const q of r.patrol ? [...r.pts.slice(1), ...(r.pts.length > 2 ? [r.pts[0]] : [])] : r.pts) { dashes(ox + p[0], oy + p[1], ox + q[0], oy + q[1], c, t); p = q; } for (const q of r.pts) flag(ox + q[0], oy + q[1], c); const l = r.lead && byId.get(r.lead); if (l) { dashes(ox + x / n, oy + y / n, ox + l.x, oy + l.y, WATCH, t); ring(ox + l.x, oy + l.y, def(l).size * 1.35, WATCH); } }
+}
+function drawMini() {
+  const g = mini.getContext('2d'); g.imageSmoothingEnabled = true; if (!miniBack) { miniBack = document.createElement('canvas'); miniBack.width = mini.width; miniBack.height = mini.height; miniBack.getContext('2d').drawImage(ground, 0, 0, mini.width, mini.height); }
+  g.drawImage(miniBack, 0, 0); const k = 2 / T; for (const s of sites) { if ((!s.bld && s.pump) || s.state === 1) continue; const w = s.bld ? (s.kind === 'hq' ? 7 : 4) : 2; g.fillStyle = s.bld ? S.COLORS[s.seat] : s.type === 'ore' ? '#ffb43c' : '#8bbb99'; g.fillRect(Math.round(s.x * k - w / 2), Math.round(s.y * k - w / 2), w, s.bld ? w - 1 : 2); }
+  for (const u of units) { g.fillStyle = sel.has(u.id) ? '#ffffff' : S.COLORS[u.seat]; g.fillRect(Math.round(u.x * k) - 1, Math.round(u.y * k) - 1, 2, 2); }
+  if (!fogOff) g.drawImage(veil, 0, 0, veil.width * FOG * k, veil.height * FOG * k);
+  const hit = performance.now() - alarm.t; if (hit < 6000 && hit % 600 < 350) { g.strokeStyle = FOE; g.lineWidth = 2; g.strokeRect(Math.round(alarm.x * k) - 7, Math.round(alarm.y * k) - 6, 14, 12); } // where my base is being hit
+  g.strokeStyle = '#ffffff'; g.lineWidth = 1; g.strokeRect(Math.round(cam.x * k) + 0.5, Math.round(cam.y * k) + 0.5, Math.round(VW * k) - 1, Math.round(VH * k) - 1);
+}
+const REST_AIM = 45; function gunAim(s, dt) { // where a building's gun points: at its target, or slowly round
+  if (!GUNS[s.kind] || s.state) return undefined; const f = s.foe && thing(s.foe); s.aim = f ? BLD.turn(s.aim ?? REST_AIM, BLD.aimAt(f.x - s.x, heart(f)[1] - s.y), 360 * dt) : ((s.aim ?? REST_AIM) + 20 * dt) % 360; return s.aim;
+}
+function gunShot(s, x, y, ox, oy, now) {
+  const g = GUNS[s.kind], q = s.shot; if (!g || !q) return; const age = (now - q.t) / 1000; if (age < 0) return; if (age > 1.6) { s.shot = null; return; } const f = thing(q.foe); if (f) q.to = heart(f); const w = (s.tier && game.buildings[s.kind].upgrades[s.tier - 1].weapon) || game.buildings[s.kind].weapon, dx = q.to[0] - s.x, dy = q.to[1] - (s.y - g.up), L = Math.hypot(dx, dy) || 1, flight = w.flight || 0.12;
+  UNITS.fire(ctx, g.fx, [x + dx / L * g.out, y - g.up + dy / L * g.out * 0.7], [ox + q.to[0], oy + q.to[1]], age, flight, 4); if (s.kind === 'siege' && age > 0.9) UNITS.boom(ctx, ox + q.to[0], oy + q.to[1], age - 0.9, 9);
+}
+
+// ---------- the hidden map: black until explored, dim where nothing of mine can see ----------
+// Two small pictures, a pixel for every FOG map units, blurred by being scaled up: `lit` is seen now, `known` has been seen. The server decides what is really visible.
+const FOG = 6, lit = document.createElement('canvas'), known = document.createElement('canvas'), veil = document.createElement('canvas'); let fogOff = false, fogAt = 0, spotLight = null;
+function fogStart() { fogOff = !game.fog; fogAt = 0; for (const c of [lit, known, veil]) { c.width = Math.ceil(grid.w * T / FOG); c.height = Math.ceil(grid.h * T / FOG); } }
+function fogStep(now) {
+  if (now - fogAt < 120) return; fogAt = now; if (!spotLight) { spotLight = document.createElement('canvas'); spotLight.width = spotLight.height = 128; const g = spotLight.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, '#fff'); r.addColorStop(0.86, '#fff'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); }
+  const g = lit.getContext('2d'), k = known.getContext('2d'), v = veil.getContext('2d'), show = (o, r) => { r = (r + 8) / FOG; g.drawImage(spotLight, o.x / FOG - r, o.y / FOG - r, r * 2, r * 2); }; g.clearRect(0, 0, lit.width, lit.height);
+  for (const u of units) if (mine(u)) show(u, def(u).view || game.rules.view); for (const s of sites) if (own(s) && s.state !== 1) show(s, s.state ? 90 : game.buildings[s.kind].view || game.rules.view);
+  k.drawImage(lit, 0, 0); v.globalCompositeOperation = 'source-over'; v.clearRect(0, 0, veil.width, veil.height); v.fillStyle = '#05070c'; v.fillRect(0, 0, veil.width, veil.height); v.globalCompositeOperation = 'destination-out'; v.globalAlpha = 0.5; v.drawImage(known, 0, 0); v.globalAlpha = 1; v.drawImage(lit, 0, 0);
+}
+function drawFog(ox, oy, now) { if (fogOff) return; fogStep(now); ctx.imageSmoothingEnabled = true; ctx.drawImage(veil, ox, oy, veil.width * FOG, veil.height * FOG); ctx.imageSmoothingEnabled = false; }
+let lastT = performance.now(), shown = 0; // shown: rings this frame, for the checks
+function frame(t) {
+  requestAnimationFrame(frame); const began = performance.now();
+  const dt = Math.min(0.1, (t - lastT) / 1000), sec = t / 1000; lastT = t;
+  resize(); ctx.fillStyle = '#070a10'; ctx.fillRect(0, 0, VW, VH);
+  if (!game) return;
+  const on = (...k) => k.some((c) => keys[c]), v = 260 * dt;
+  cam.x += v * (on('ArrowRight', 'KeyD') - on('ArrowLeft', 'KeyA')); cam.y += v * (on('ArrowDown', 'KeyS') - on('ArrowUp', 'KeyW')); clampCam(); place(began);
+  fx.step(dt); const [swayX, swayY] = fx.sway(), ox = -Math.round(cam.x * FINE) / FINE + swayX, oy = -Math.round(cam.y * FINE) / FINE + swayY, seen = units.filter((u) => u.x > cam.x - 50 && u.x < cam.x + VW + 50 && u.y > cam.y - 50 && u.y < cam.y + VH + 60);
+  ctx.drawImage(ground, ox, oy, grid.w * T, grid.h * T); fx.ground(ctx, ox, oy); for (const u of seen) ambient(u, sec, dt); drawRoutes(ox, oy, sec); const spotNow = laying ? spotFor(laying, cam.x + mouse.x / scale, cam.y + mouse.y / scale) : null; if (laying) drawGrid(ox, oy, spotNow);
+  // while a box is being dragged, ring what letting go would select
+  const ringed = box && box.live ? new Set([...inBox(box, cam.x + mouse.x / scale, cam.y + mouse.y / scale), ...(mouse.shift ? sel : [])]) : sel;
+  const things = seen.map((u) => ({ y: u.y + (def(u).air ? 1e5 : 0), u })); for (const s of sites) if ((s.bld || !s.pump) && s.x > cam.x - 60 && s.x < cam.x + VW + 60 && s.y > cam.y - 40 && s.y < cam.y + VH + 90) things.push({ y: s.y, s });
+  for (let i = ruins.length - 1; i >= 0; i--) if (began - ruins[i].t > 14000) ruins.splice(i, 1);
+  for (const r of ruins) things.push({ y: began - r.t > 900 ? -2e4 : r.y, r });
+  for (const w of wrecks) things.push({ y: began - w.t > (game.units[kinds[w.kind]].air ? 900 : 350) ? -1e4 : w.y, w }); // after the first flash it lies under everyone still fighting
+  for (let i = wrecks.length - 1; i >= 0; i--) if (began - wrecks[i].t > 4000) wrecks.splice(i, 1);
+  const mx = mouse.x / scale, my = mouse.y / scale, target = sel.size && !box && !laying ? targetAt(cam.x + mx, cam.y + my) : null, spot = !target && !box && !laying && sel.size && diggers().length ? digAt(cam.x + mx, cam.y + my) : null, pal = sel.size && !target && !spot && !box && !laying && !aiming ? friendAt(cam.x + mx, cam.y + my) : null;
+  for (const { u, s, w, r: fallen } of things.sort((a, b) => a.y - b.y)) { // back to front, flyers over everything
+    if (fallen) { ruin(fallen, ox, oy, (began - fallen.t) / 1000, sec); continue; }
+    if (w) { const age = (began - w.t) / 1000; if (age < 4) UNITS.draw(ctx, { id: kinds[w.kind], dead: true, face: w.face, aim: w.face, t: Math.max(0, age) }, S.COLORS[w.seat], ox + w.x, oy + w.y + lift(w.kind)); continue; }
+    if (s) {
+      const x = ox + s.x, y = oy + s.y, r = s.bld ? game.buildings[s.kind].size * 1.55 : s.type === 'ore' ? 12 : 18; if (s === pick || s === spot || s === target) { ring(x, y + 1, r, '#0a0b14'); ring(x, y, r, s === target || (s.bld && !own(s)) ? FOE : s === spot ? '#ffc83a' : GO); }
+      if (s.state === 1) { ghost(s.kind, S.COLORS[s.seat], x, y); continue; }
+      const p = s.state ? Math.max(0.03, Math.min(0.96, Math.floor(s.done / 4) * 0.04)) : 1, part = s.bld ? 1 : s.left / game.economy.amount[s.type], tier = s.bld ? s.tier : s.type === 'oil' ? 0 : part > 0.6 ? 0 : part > 0.25 ? 1 : 2; BLD.draw(ctx, { id: s.bld ? s.kind : s.type === 'ore' ? 'seam' + s.id % 3 : 'well', from: s.up ? tier : tier - 1, to: s.up ? tier + 1 : tier, p: s.up ? Math.max(0.03, Math.min(0.96, Math.floor(s.up / 4) * 0.04)) : p, aim: gunAim(s, dt), idle: s.state === 3 }, s.bld ? S.COLORS[s.seat] : '#8593a0', x, y, sec); if (s.state === 2 && Math.random() < dt * 5) { fx.weld(s.x + (Math.random() - 0.5) * s.size * 1.6, s.y + s.size * 0.3, Math.random() * s.size * 0.8); say('weld', s.x, s.y, 20); } if (s.bld && !s.state) { burn(s, x, y, sec); gunShot(s, x, y, ox, oy, began); } continue;
+    }
+    const id = kinds[u.kind], d = def(u), face = BLD.aimAt(Math.cos(u.a), Math.sin(u.a)), foe = thing(u.foe), x = ox + u.x, y = oy + u.y, shot = shots.get(u.id), since = shot ? (began - shot.t) / 1000 : 1e9, firing = u.digging || since < Math.max(UNITS.def[id].cycle, d.weapon ? d.weapon.every : 0) + 0.05, aim = BLD.turn(aims.get(u.id) ?? face, foe ? BLD.aimAt(foe.x - u.x, foe.y - u.y) : face, (foe ? 540 : 260) * dt); aims.set(u.id, aim); UNITS.prepare(id, S.COLORS[u.seat]);
+    if (u === pal) ring(x, y, d.size * 1.35, WATCH);
+    if (u === target) ring(x, y, d.size * 1.35, enemy(u) ? FOE : WATCH);
+    if (ringed.has(u.id)) { ring(x, y + 1, d.size * 1.35, '#0a0b14'); ring(x, y, d.size * 1.35, u.hold ? '#ffc83a' : GO); }
+    UNITS.draw(ctx, { id, moving: u.moving, face, aim, t: sec + u.id * 0.37, pace: d.speed / UNITS.def[id].speed, firing, bare: u.bare, load: u.load, ...(firing && !u.digging && { since: Math.max(0, since), to: [ox + shot.x, oy + shot.y], flight: d.weapon.flight }) }, S.COLORS[u.seat], x, y + lift(u.kind));
+  }
+  for (const u of seen) if (u.cargo && mine(u)) { const n = Math.ceil(u.cargo / 2); for (let i = 0; i < 4; i++) px(ox + u.x - 7 + i * 4, oy + u.y - def(u).size - 9, i < n ? '#ffc83a' : '#3a3f4c', 3, 2); } // how full a Lifter is
+  fx.over(ctx, ox, oy, VW, VH); drawFog(ox, oy, began);
+  if (own(pick) && eco) { const b = eco.b.find((q) => q[0] === pick.id); if (b && b[3]) { dashes(ox + pick.x, oy + pick.y, ox + b[3][0], oy + b[3][1], '#ffc83a', sec); flag(ox + b[3][0], oy + b[3][1], '#ffc83a'); } } // where new robots go
+  for (const u of seen) if (u.hp < 100 || ringed.has(u.id) || u === target) { const r = def(u).size, w = Math.round(r * 1.8), x = Math.round(ox + u.x - w / 2), y = Math.round(oy + u.y + r * 0.75 + 2); px(x - 1, y - 1, '#0a0b14', w + 2, 3.5); px(x, y, '#3a3f4c', w, 1.5); px(x, y, u.hp > 60 ? GO : u.hp > 30 ? '#ffc83a' : FOE, Math.max(1, w * u.hp / 100), 1.5); } // health
+  for (const s of sites) if (s.up && s.x > cam.x - 40 && s.x < cam.x + VW + 40) { const w = Math.round(s.rx * 1.6), x = Math.round(ox + s.x - w / 2), y = Math.round(oy + s.y + s.ry + 10); px(x - 1, y - 1, '#0a0b14', w + 2, 4); px(x, y, '#3a3f4c', w, 2); px(x, y, WATCH, Math.max(1, w * s.up / 100), 2); } // upgrading
+  for (const u of seen) if (u.hacked) for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + sec * 4, [hx, hy] = heart(u); px(ox + hx + Math.cos(a) * def(u).size, oy + hy - def(u).size + Math.sin(a) * 2, i % 2 ? '#b478ff' : '#74f05a', 1.5, 1.5); }
+  for (const s of sites) if (s.state > 1 && s.x > cam.x - 40 && s.x < cam.x + VW + 40) { const w = Math.round(s.rx * 1.6), x = Math.round(ox + s.x - w / 2), y = Math.round(oy + s.y + s.ry + 5); px(x - 1, y - 1, '#0a0b14', w + 2, 4); px(x, y, '#3a3f4c', w, 2); px(x, y, s.state === 3 ? '#8593a0' : '#ffc83a', Math.max(1, w * s.done / 100), 2); } // how far along
+  for (const s of sites) if (s.bld && !s.state && (s.hp < 100 || s === pick || s === target) && s.x > cam.x - 40 && s.x < cam.x + VW + 40) { const w = Math.round(s.rx * 1.6), x = Math.round(ox + s.x - w / 2), y = Math.round(oy + s.y + s.ry + 5); px(x - 1, y - 1, '#0a0b14', w + 2, 4); px(x, y, '#3a3f4c', w, 2); px(x, y, s.hp > 66 ? GO : s.hp > 33 ? '#ffc83a' : FOE, Math.max(1, w * s.hp / 100), 2); } // health
+  if (laying) { if (laying === 'gas') for (const n of sites) if (n.type === 'oil' && !n.pump) ring(ox + n.x, oy + n.y, 18, '#ffc83a'); const p = spotNow; ghost(laying, S.COLORS[me.seat], ox + p.x, oy + p.y, !p.ok); }
+  for (let i = marks.length - 1; i >= 0; i--) { const m = marks[i], q = (began - m.t) / 450; if (q > 1) { marks.splice(i, 1); continue; } ring(ox + m.x, oy + m.y, 12 * (1 - q) + 1, m.c); ring(ox + m.x, oy + m.y, 7 * (1 - q) + 1, m.c); }
+  if (box && box.live) { const x = Math.round(Math.min(ox + box.x, mx)), y = Math.round(Math.min(oy + box.y, my)), w = Math.round(Math.abs(mx - ox - box.x)), h = Math.round(Math.abs(my - oy - box.y)); ctx.fillStyle = 'rgba(116,240,90,0.12)'; ctx.fillRect(x, y, w, h); px(x, y, GO, w, 1); px(x, y + h, GO, w + 1, 1); px(x, y, GO, 1, h); px(x + w, y, GO, 1, h); }
+  if (order && order.live) { dashes(ox + order.x, oy + order.y, mx, my, WATCH, sec); flag(ox + order.x, oy + order.y, WATCH); flag(mx, my, WATCH); }
+  shown = ringed.size; for (const u of units) if (mine(u) && def(u).gathers) still.set(u.id, u.moving || u.digging ? 0 : (still.get(u.id) || 0) + dt);
+  const lazy = idlers().length; $('bIdle').classList.toggle('hidden', !lazy); if (lazy) $('bIdle').textContent = `Idle workers: ${lazy} (I)`;
+  cv.style.cursor = aiming || laying || target || spot || pal ? 'crosshair' : 'default'; drawMini();
+  const s = snap ? Math.floor(snap.k / S.TICK) : 0; $('info').textContent = `${game.test ? 'TEST: ' + game.test : game.map.name}  ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+POOL.live = POOL.on; connect(); requestAnimationFrame(frame);
