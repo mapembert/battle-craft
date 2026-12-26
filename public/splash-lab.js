@@ -1,0 +1,16 @@
+// The page for choosing a home screen: the numbers or the arrows change the scene, any other key opens the menu as the real one would.
+'use strict';
+(async () => {
+  const $ = (id) => document.getElementById(id), C = await (await fetch('/content.json')).json(), cv = $('scene'), g = cv.getContext('2d'), H = 200; let W = 0, tall = 1, now = 0, scene = null, t = 0, loud = false, mouse = null, last = 0, broke = '';
+  const say = (k, x) => { if (loud) SFX.play(k, { pan: (x / W * 2 - 1) * 0.5, vol: 0.7 }); };
+  function show(i) { now = (i + SPLASH.list.length) % SPLASH.list.length; const s = SPLASH.list[now]; tall = innerHeight - $('pick').offsetHeight; cv.style.height = tall + 'px'; W = Math.round(innerWidth / tall * H); cv.width = W * 2; cv.height = H * 2; g.setTransform(2, 0, 0, 2, 0, 0); g.imageSmoothingEnabled = false; scene = s.make({ C, W, H, say }); t = 0; [...$('which').children].forEach((b, k) => b.classList.toggle('on', k === now)); $('note').textContent = s.note; location.replace('#' + s.id); }
+  const menu = (on = $('front').classList.contains('hidden')) => { $('front').classList.toggle('hidden', !on); $('press').classList.toggle('hidden', on); $('menuB').textContent = on ? 'Hide the menu' : 'Show the menu'; };
+  SPLASH.list.forEach((s, i) => { const b = document.createElement('button'); b.textContent = `${i + 1} ${s.name}`; b.onclick = () => { show(i); b.blur(); }; $('which').append(b, ' '); });
+  fetch('/levels.json').then((r) => r.json()).then((l) => { for (const [, name, does] of l) { const b = document.createElement('button'), n = document.createElement('b'), s = document.createElement('small'); n.textContent = name; s.textContent = does; b.append(n, s); /* a preview: does nothing */ $('levels').append(b); } }).catch(() => {});
+  $('again').onclick = () => { show(now); $('again').blur(); }; $('menuB').onclick = () => { menu(); $('menuB').blur(); }; $('sound').onclick = () => { loud = !loud; $('sound').textContent = loud ? 'Sound: on' : 'Sound: off'; $('sound').blur(); };
+  addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || e.ctrlKey || e.altKey || e.metaKey) return; const n = +e.key; if (n >= 1 && n <= SPLASH.list.length) show(n - 1); else if (e.key === 'ArrowRight') show(now + 1); else if (e.key === 'ArrowLeft') show(now - 1); else if (e.key === 'Escape') menu(false); else if (e.key.length === 1 || e.key === 'Enter') menu(); });
+  cv.addEventListener('click', () => menu()); addEventListener('mousemove', (e) => { mouse = [e.clientX / innerWidth * W, e.clientY / tall * H]; }); document.addEventListener('mouseleave', () => { mouse = null; }); let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => show(now), 200); });
+  POOL.live = POOL.on; show(Math.max(0, SPLASH.list.findIndex((s) => '#' + s.id === location.hash)));
+  function frame(ms) { requestAnimationFrame(frame); const dt = Math.min(0.1, ms / 1000 - last); last = ms / 1000; t += dt; try { scene.draw(g, t, dt, mouse); } catch (e) { if (broke !== e.message) { broke = e.message; console.error(e); } } } requestAnimationFrame(frame);
+  window.LAB = { show, menu, get t() { return t; }, set t(v) { t = v; }, get broke() { return broke; } };
+})();

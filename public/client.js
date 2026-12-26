@@ -40,7 +40,7 @@ function onMsg(m) {
 
 // ---------- menu and lobby ----------
 function show(s) {
-  screen = s; volume(false); if (s === 'game') MUSIC.start(); else MUSIC.stop(); $('menu').classList.toggle('hidden', s !== 'menu'); $('lobby').classList.toggle('hidden', s !== 'lobby'); for (const id of ['bar', 'res']) $(id).classList.toggle('hidden', s !== 'game');
+  screen = s; volume(false); if (s === 'game') MUSIC.start(); else MUSIC.stop(); $('menu').classList.toggle('hidden', s !== 'menu' || !FRONT.entered); $('lobby').classList.toggle('hidden', s !== 'lobby'); for (const id of ['bar', 'res']) $(id).classList.toggle('hidden', s !== 'game');
   $('end').classList.add('hidden'); if (s !== 'game') { game = null; snap = null; }
 }
 let toastT = 0;

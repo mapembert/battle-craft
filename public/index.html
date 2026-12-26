@@ -9,8 +9,10 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<canvas id="scene" aria-hidden="true"></canvas>
+<div id="press">PRESS ANY KEY</div>
 
-<div id="menu" class="panel">
+<div id="menu" class="panel hidden">
   <h1 class="logo">BATTLE CRAFT</h1>
   <label>Name <input id="name" maxlength="16" autocomplete="off"></label>
   <fieldset id="levels"><legend>Play the computer</legend></fieldset>
@@ -52,6 +54,8 @@
 <script src="audio.js"></script>
 <script src="effects.js"></script>
 <script src="music.js"></script>
+<script src="splash.js"></script>
 <script src="client.js"></script>
+<script src="front.js"></script>
 </body>
 </html>

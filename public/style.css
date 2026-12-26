@@ -53,3 +53,9 @@ a { color: #6ec0ff; }
 :is(#vol, .vol) label { display: grid; grid-template-columns: 64px 1fr 32px; gap: 10px; align-items: center; margin: 8px 0 0; font-size: 14px; } :is(#vol, .vol) span { text-align: right; color: #ffc83a; } :is(#vol, .vol) input { width: 100%; min-width: 0; padding: 0; accent-color: #ffc83a; }
 #levels { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; padding: 12px; border: 2px solid #2f4a66; } #levels legend { padding: 0 8px; color: #ffc83a; font-weight: bold; } #levels button { display: flex; flex-direction: column; gap: 4px; text-align: left; } #levels small { font-weight: normal; line-height: 1.3; color: #a9bccd; }
 #cMark.off { opacity: .45; }
+/* the front page: an animated scene (front.js), then the menu over it */
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+#press { position: fixed; left: 0; right: 0; top: 27vh; text-align: center; font-size: 22px; font-weight: bold; letter-spacing: 8px; color: #fff0d0; text-shadow: 2px 2px 0 #05080d, -2px 2px 0 #05080d, 2px -2px 0 #05080d, -2px -2px 0 #05080d; animation: blink 1.4s steps(2, start) infinite; pointer-events: none; }
+@keyframes blink { to { visibility: hidden; } } @media (prefers-reduced-motion: reduce) { #press { animation: none; } }
+#menu { top: 62%; max-height: 72vh; background: rgba(10, 16, 24, 0.9); padding: 18px 28px; } #menu .logo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* the scene shows the name */
+#lobby { top: 60%; max-height: 74vh; background: rgba(10, 16, 24, 0.92); }

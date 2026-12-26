@@ -41,6 +41,8 @@ Sister projects: `C:\dev\Risk-of-Evil` (pixel look, rooms) and `C:\dev\Defense-M
 - Everything is drawn at `P3D.FINE` (2) canvas pixels per map unit: scale the canvas by it, and draw sprites and ground at half their size. Sizes, speeds and positions stay in map units. Sharpest at even zooms. Rules that keep robots readable in a crowd: dark legs, bright head, team colour on chest and shoulders, few speckles
 - `public/pool.js` + `sprite-worker.js` (`POOL`): sprites are drawn on background threads. While `POOL.live` is true a missing sprite is replaced by the nearest one until it is ready; set it to false to draw straight away (one-off pictures, checks)
 - `PLUS` in `buildings.js`: the windows, rails, pipes and vents added to each building by tier. In `units.js`, `mini` models are not units: `wasp` is the Hive Ship's drone, `oreload` and `oilload` a worker's load. In `buildings.js`, `prop` models (`seam0-2`, `well`) are not buildings
+- `public/splash.js` (`SPLASH`): animated home screens to choose from, shown on `/splash.html` (`splash-lab.js`). The user kept The March and The Hangar (giants, dramatic light, slow) and dropped busy scenes with small robots
+- `public/front.js` (`FRONT`): the front page, with the scene named in `HOME` (The Hangar, the user's choice) behind the menu and lobby; "Press any key" first. It is not drawn during a game
 - `/test` links to one page per subject (`/buildings`, `/units`, `/effects`). `docs/BUILDINGS.md`: building research from other games
 - `launch.ps1`, `Start Battle Craft.cmd`: Windows launcher (server + tunnel)
 

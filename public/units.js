@@ -369,5 +369,8 @@ window.UNITS = (() => {
   }
   // a shot from something that isn't a robot (a building's gun): p and to are places on screen, since and flight are seconds
   function fire(g, fx, p, to, since, flight, size = 3) { const dx = to[0] - p[0], dy = to[1] - p[1], far = Math.max(1, Math.hypot(dx, dy)); ACTIONS[fx].draw(g, p, { to, far, dir: [dx / far, dy / far], since, k: Math.min(0.99, since), t: since, i: 0, size, flight, d: { reach: 60, r: 9, cycle: 1 }, x: p[0], y: p[1] }); }
-  return { boom, fire, ids: Object.keys(M).filter((k) => !M[k].mini), def: M, draw, paint, prepare, cached: () => cache.size, get held() { return held; } }; // held: pixels in memory
+  function drone(g, dx, dy, t, color, x, y) { // one of the Hive Ship's drones, flying towards (dx, dy)
+    const v = layer('wasp', 'top', 'idle', dirOf(BLD.aimAt(dx, dy)), Math.floor(t * 16) % 2, color); g.drawImage(v.cv, x - v.ox, y - v.oy, v.w / P3D.FINE, v.h / P3D.FINE);
+  }
+  return { boom, fire, drone, ids: Object.keys(M).filter((k) => !M[k].mini), def: M, draw, paint, prepare, cached: () => cache.size, get held() { return held; } }; // held: pixels in memory
 })();
