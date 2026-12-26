@@ -135,7 +135,7 @@ function happen(e, now, k) { // see snapshot() in sim.js for what each event hol
   else if (e[0] === 'l') { const b = sites.find((s) => s.id === e[3]); if (b) fx.lights(b.size, b.x, b.y, '#4fdcff'); if (own(b)) { SFX.play('upgrade'); toast('Upgraded: ' + game.buildings[b.kind].tiers[b.tier], false, true); } }
   else if (e[0] === 'r') { if (e[2] === me.seat) { const n = eco ? eco.tech[e[3]] : 0; SFX.play('tech'); toast(`${game.rules.research.list[e[3]].name} research finished`, false, true); } }
   else if (e[0] === 'm') { if (e[2] === me.seat) { toast(e[3]); SFX.play('no'); } }
-  else if (e[0] === 'b') { if (me && e[2] === me.seat) SFX.play('built'); fx.after(0.1, () => { const u = byId.get(e[3]); if (u) fx.lights(def(u).size, u.x, u.y + lift(u.kind), '#74f05a', 5); }); }
+  else if (e[0] === 'b') { if (me && e[2] === me.seat) SFX.play('built'); fx.after(0.25, () => { const u = byId.get(e[3]); if (u && mine(u) && performance.now() - spokeAt > 2500) answer('select', u); if (u) fx.lights(def(u).size, u.x, u.y + lift(u.kind), '#74f05a', 5); }); }
   else if (e[0] === 'c') { const b = sites.find((s) => s.id === e[3]); if (b) { fx.lights(b.size, b.x, b.y, '#74f05a'); fx.dust(b.x, b.y, 8, b.size); } if (own(b)) { SFX.play('ready'); toast(siteName(b) + ' finished', false, true); } }
   else if (e[0] === 'q') { if (e[2] === me.seat) finish(false, e[3]); else toast(`${nameOf(e[2])} is out of the game`, false, true); }
   else if (e[0] === 'v') { if (e[2] === me.seat) finish(true, e[3]); else { endTable(e[3]); if (e[2] >= 0) toast(`${nameOf(e[2])} has won`, true, true); } }
@@ -248,13 +248,17 @@ function ghost(kind, color, x, y, bad) { // a see-through building, red where it
 }
 function siteAt(x, y) { for (const s of [...sites].sort((a, b) => b.y - a.y)) { if (!s.bld && s.pump) continue; const r = s.bld ? game.buildings[s.kind].size : s.type === 'ore' ? 9 : 13, up = s.bld ? r * 2 : r * 1.2; if (Math.abs(x - s.x) < r * 1.3 && y < s.y + r * 0.8 && y > s.y - up) return s; } return null; }
 const diggers = () => units.filter((u) => sel.has(u.id) && def(u).gathers), digAt = (x, y) => { const s = siteAt(x, y); return s && (!s.bld || (own(s) && (s.state > 0 || s.hp < 100 || game.buildings[s.kind].drop || s.kind === 'gas'))) ? s : null; };
+// ---------- robots answering ----------
+let spokeAt = -1e9; function answer(mood, u) { // select, order or attack. The biggest of the selected speaks; with orders in quick succession it just beeps
+  if (!u) for (const q of units) if (sel.has(q.id) && (!u || def(q).bandwidth > def(u).bandwidth)) u = q; const t = performance.now(); if (u && t - spokeAt > (mood === 'select' ? 150 : 700) && SFX.voice(`${kinds[u.kind]}.${mood}`)) { spokeAt = t; return; } SFX.play(mood === 'select' ? 'select' : 'order');
+}
 function choose(s) { sel = new Set(); aiming = laying = ''; pick = s; if (s) SFX.play('select'); panel(); }
 const friendAt = (x, y) => under(x, y, (u) => mine(u) && !sel.has(u.id)); // one of mine that the selected robots could follow
-function followIt(u) { send({ t: 'cmd', k: def(u).carries && [...sel].some((id) => { const q = byId.get(id); return q && !def(q).air; }) ? 'board' : 'follow', ids: [...sel], lead: u.id }); SFX.play('order'); marks.push({ x: u.x, y: u.y, t: performance.now(), c: WATCH }); }
+function followIt(u) { send({ t: 'cmd', k: def(u).carries && [...sel].some((id) => { const q = byId.get(id); return q && !def(q).air; }) ? 'board' : 'follow', ids: [...sel], lead: u.id }); answer('order'); marks.push({ x: u.x, y: u.y, t: performance.now(), c: WATCH }); }
 function sendDig(s, add) { // workers gather there, or put a pump on a free oil well; any others in the selection just walk over
   const w = diggers(), rest = [...sel].filter((id) => !w.some((u) => u.id === id)), ids = w.map((u) => u.id), bare = s.type === 'oil' && !s.pump, plan = bare && sites.find((b) => b.state === 1 && b.kind === 'gas' && Math.hypot(b.x - s.x, b.y - s.y) < 2);
   if (bare && !plan) { const why = lacks(game.buildings.gas); if (why) { toast(why); SFX.play('no'); return; } send({ t: 'cmd', k: 'place', ids, kind: 'gas', x: s.x, y: s.y, add: !!add }); } else send({ t: 'cmd', k: 'gather', ids, node: (plan || s).id }); if (rest.length) send({ t: 'cmd', k: 'move', ids: rest, pts: [[s.x, s.y]] });
-  SFX.play('order'); marks.push({ x: s.x, y: s.y, t: performance.now(), c: '#ffc83a' });
+  answer('order'); marks.push({ x: s.x, y: s.y, t: performance.now(), c: '#ffc83a' });
 }
 function setRally(x, y) { const s = digAt(x, y), n = s && s !== pick ? s : null; send({ t: 'cmd', k: 'rally', at: pick.id, node: n ? n.id : undefined, pts: [[x, y]] }); SFX.play('order'); marks.push({ x: n ? n.x : x, y: n ? n.y : y, t: performance.now(), c: '#ffc83a' }); }
 const idlers = () => units.filter((u) => mine(u) && def(u).gathers && !u.moving && !u.digging && !u.foe && !routes.has(u.id) && still.get(u.id) > 1);
@@ -281,7 +285,7 @@ const inBox = (b, x, y) => units.filter((u) => { const [p, q] = heart(u); return
 function select(ids, how) { // how: 'add', or 'flip' for a shift-click on one that may already be selected
   pick = null; laying = '';
   if (!how) sel = new Set(ids); else for (const id of ids) if (how === 'flip' && sel.has(id)) sel.delete(id); else sel.add(id);
-  if (ids.length) SFX.play('select'); if (!sel.size) aiming = ''; panel();
+  if (ids.length) answer('select'); if (!sel.size) aiming = ''; panel();
 }
 function panel() { // the command bar: one button per kind selected; click it to keep only that kind
   for (const id of ['cFight', 'cPatrol', 'cStop', 'cHold']) $(id).classList.toggle('hidden', !!pick); $('cDrop').classList.toggle('hidden', !!pick || !carriers().length); $('cDrop').classList.toggle('on', aiming === 'drop'); $('selInfo').textContent = ''; menu(); if (pick) { $('help').classList.add('hidden'); return sitePanel(); } queueKey = '';
@@ -298,7 +302,7 @@ let box = null, order = null, aiming = '', lastClick = { t: 0 }; // box: a left 
 const mouse = { x: 0, y: 0 }, world = (e) => [cam.x + e.clientX / scale, cam.y + e.clientY / scale];
 const SHOW = { move: '#74f05a', patrol: '#4fdcff', fight: FOE, attack: FOE, drop: '#ffc83a' };
 function give(k, pts, add, foe) {
-  if (!sel.size) return; send({ t: 'cmd', k, ids: [...sel], pts, foe: foe && foe.id, add: !!add }); SFX.play(k === 'move' || k === 'fight' || k === 'attack' || k === 'drop' ? 'order' : k === 'patrol' ? 'patrol' : 'stop');
+  if (!sel.size) return; send({ t: 'cmd', k, ids: [...sel], pts, foe: foe && foe.id, add: !!add }); if (k === 'fight' || k === 'attack') answer('attack'); else if (k === 'move' || k === 'drop' || k === 'patrol') answer('order'); else SFX.play('stop');
   for (const p of pts || []) marks.push({ x: p[0], y: p[1], t: performance.now(), c: SHOW[k] }); if (aiming) { aiming = ''; panel(); }
 }
 const carriers = () => units.filter((u) => sel.has(u.id) && mine(u) && u.cargo);

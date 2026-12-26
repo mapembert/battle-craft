@@ -30,6 +30,7 @@ Sister projects: `C:\dev\Risk-of-Evil` (pixel look, rooms) and `C:\dev\Defense-M
 - `profiles.js`: player names by browser token. `tests.js`: `/test` scenarios
 - `public/shared.js`: constants, tile types and map parsing for both sides
 - `public/client.js`, `sprites.js` (text-template pixel art, `'team'` palette entries), `audio.js` (`SFX`, synthesised sound, worked out once when the page opens: `SOUNDS` builds each from noise layers, `LOUD` sets how loud, `ECHO` its echo). The user wants real gun sounds: no gliding notes or falling whistles in battle sounds (checked), beeps only for orders and messages
+- Voices (`VOICES` in `audio.js`): machine syllables without words, one line per robot; `SFX.voice('tank.order')`, moods select, order, attack. `answer` in `client.js` lets the biggest selected robot speak
 - `public/effects.js` (`FX`): what lives on after a shot (sparks, debris, smoke, light, scorch marks, shaking) and which sounds go with it. `WEAPONS` has a line for every robot and gun. The game (`fx`, `say`, `ear`, `ambient` in `client.js`) and the `/effects` page use the same code; `units.js` draws the shot itself. Only for looks: the server decides hits
 - `public/pixel3d.js` (`P3D`): renders simple 3D shapes to pixel sprites, including half-built ones. `public/buildings.js` (`BLD`): the building models and their life stages; ids match `content/buildings.json`. Guns turn 360 degrees: `BLD.aimAt(dx, dy)` gives the facing for a target, `BLD.turn` moves towards it, and `draw` takes it as `aim`
 - `public/units.js` (`UNITS`): all 19 robot models. Each is a body (`make`, faces where it drives) and a `top` (aims and shoots), so moving, aiming and firing are independent: `draw` takes `moving`, `firing`, `face`, `aim`, `dead`. The Burrower, Lifter, Bomber and Hive Ship have no separate top. Ids match `content/units.json`. No cliff climbing
@@ -46,7 +47,7 @@ Sister projects: `C:\dev\Risk-of-Evil` (pixel look, rooms) and `C:\dev\Defense-M
 3. `data/`, `logs/` and `node_modules/` are never committed.
 4. Server-file changes (`server.js`, `sim.js`, `content.js`, `profiles.js`, `tests.js`, `public/shared.js`) need the launcher's **Restart game** button. Client-only changes need a page refresh. Content JSON loads at the start of the next game.
 5. Run `node --check` on every edited JS file, then `npm test` (and `node tools/sims/browser.js` for client changes). Each starts and stops its own server, so run them at the same time.
-6. Commit and push only when the user asks.
+6. Commit and push only when the user asks. (History began on 2026-12-25, on this PC only: there is no remote.)
 7. All art, sound, names, factions and maps stay original: no copying from StarCraft or any other game.
 
 ## Working style the user likes

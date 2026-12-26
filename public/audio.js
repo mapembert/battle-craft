@@ -76,8 +76,34 @@ window.SFX = (() => {
     // ---------- the match ----------
     alarm: () => { for (const t of [0, 0.26, 0.52]) tone(700, 480, 0.18, 0.09, 'square', t); }, win: () => notes([390, 520, 650, 780], 0.15, 0.25, 0.1), lost: () => notes([390, 330, 260, 190], 0.22, 0.35, 0.1, 0.95),
   };
+  // ---------- voices: machine syllables over a radio, never words, with the robot's own mechanics underneath ----------
+  // hz: how deep. pace: how quick. body: what moves when it answers. grit: how rough, in flutters a second. big: 0 to 1, larger ones have a deeper throat
+  const VOICES = {
+    worker: { hz: 135, pace: 1, body: 'servo', grit: 38, big: 0.35 }, rifle: { hz: 118, pace: 1.1, body: 'bolt', grit: 45, big: 0.4 }, shield: { hz: 84, pace: 0.85, body: 'plate', grit: 32, big: 0.65 }, spider: { hz: 210, pace: 1.6, body: 'legs', grit: 70, big: 0.1 },
+    repair: { hz: 165, pace: 1.15, body: 'servo', grit: 28, big: 0.25 }, rocket: { hz: 104, pace: 0.95, body: 'bolt', grit: 40, big: 0.5 }, hacker: { hz: 150, pace: 1.35, body: 'static', grit: 95, big: 0.2 }, cipher: { hz: 98, pace: 0.8, body: 'hush', grit: 60, big: 0.35 },
+    buggy: { hz: 142, pace: 1.45, body: 'engine', grit: 55, big: 0.3 }, tank: { hz: 72, pace: 0.8, body: 'tracks', grit: 26, big: 0.8 }, artillery: { hz: 80, pace: 0.75, body: 'hydraulic', grit: 30, big: 0.75 }, flakwalker: { hz: 92, pace: 1, body: 'hydraulic', grit: 48, big: 0.6 }, burrower: { hz: 66, pace: 0.8, body: 'grind', grit: 22, big: 0.8 }, titan: { hz: 44, pace: 0.55, body: 'giant', grit: 16, big: 1 },
+    scout: { hz: 235, pace: 1.7, body: 'rotor', grit: 80, big: 0 }, gunship: { hz: 112, pace: 1.2, body: 'jet', grit: 50, big: 0.45 }, lifter: { hz: 88, pace: 0.85, body: 'rotor', grit: 34, big: 0.7 }, bomber: { hz: 78, pace: 0.8, body: 'jet', grit: 30, big: 0.75 }, hive: { hz: 58, pace: 0.7, body: 'swarm', grit: 64, big: 0.95 },
+  };
+  function syllable(at, hz, dur, vol, [f1, f2], grit) { // a buzz through two resonances, as a throat does it
+    const o = cx.createOscillator(), g = cx.createGain(), m = cx.createGain(), l = cx.createOscillator(), d = cx.createGain(); o.type = 'sawtooth'; o.frequency.value = hz; m.gain.value = 0.65; d.gain.value = 0.35; l.type = 'square'; l.frequency.value = grit; l.connect(d); d.connect(m.gain);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.014); g.gain.setValueAtTime(vol, at + dur * 0.65); g.gain.exponentialRampToValueAtTime(0.0001, at + dur); o.connect(m); m.connect(g);
+    for (const [f, q, v] of [[f1, 5, 1], [f2, 7, 0.7], [2900, 4, 0.18]]) { const b = cx.createBiquadFilter(), k = cx.createGain(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; k.gain.value = v * 4; g.connect(b); b.connect(k); k.connect(to); } o.start(at); o.stop(at + dur); l.start(at); l.stop(at + dur); hiss('bandpass', 2300, dur, vol * 0.14, at, { up: 0.01 }); // with a little radio hiss
+  }
+  function motor(at, hz, dur, vol) { const o = cx.createOscillator(), f = cx.createBiquadFilter(), g = cx.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(hz * 0.75, at); o.frequency.linearRampToValueAtTime(hz, at + dur * 0.3); f.type = 'bandpass'; f.frequency.value = hz * 4; f.Q.value = 1.2; fade(g, at, 0.03, dur, vol); o.connect(f); f.connect(g); g.connect(to); o.start(at); o.stop(at + dur); hiss('bandpass', hz * 7, dur, vol * 0.5, at, { q: 2, up: 0.03 }); }
+  const BODY = { // long: how long the answer takes
+    servo: (n) => { motor(0, 260, 0.16, 0.5); motor(0.2, 330, n * 0.5, 0.35); }, bolt: () => { clack(0, 0.7); clack(0.09, 0.5); }, plate: () => { thump(70, 0.12, 1); ring([310, 530, 880], 0.16, 0.14); }, legs: (n) => { for (let i = 0; i < 7; i++) hiss('bandpass', 2600 + R() * 1200, 0.014, 0.8, i * n / 8, { q: 3 }); },
+    static: (n) => { for (let i = 0; i < 8; i++) hiss('bandpass', 900 + R() * 3000, 0.03, 0.6, i * n / 8, { q: 6, rough: 130 }); }, hush: (n) => { hiss('highpass', 2500, n, 0.16, 0, { up: n * 0.4 }); clack(0, 0.12); }, engine: (n) => { hiss('lowpass', 420, n, 1.1, 0, { up: 0.08, rough: 62 }); hiss('bandpass', 1300, n, 0.25, 0, { up: 0.08, rough: 62 }); },
+    tracks: (n) => { hiss('lowpass', 240, n + 0.1, 1.6, 0, { up: 0.1, rough: 28 }); clack(0.05, 0.4); clack(n * 0.8, 0.3); }, hydraulic: (n) => { hiss('bandpass', 1500, n * 0.6, 0.5, 0, { q: 0.8, up: 0.09 }); thump(60, 0.12, 0.9, n * 0.55); }, grind: (n) => { hiss('lowpass', 500, n + 0.1, 1.6, 0, { up: 0.1, rough: 21 }); hiss('bandpass', 1700, n, 0.3, 0, { q: 2, up: 0.1, rough: 33 }); },
+    giant: (n) => { thump(38, 0.35, 1.8); hiss('lowpass', 200, n + 0.3, 1.8, 0, { up: 0.15, rough: 13 }); hiss('bandpass', 1100, n * 0.5, 0.45, n * 0.6, { q: 0.8, up: 0.08 }); ring([140, 233, 391], 0.7, 0.16, 0.04); }, rotor: (n) => { hiss('lowpass', 900, n + 0.1, 0.9, 0, { up: 0.08, rough: 36 }); }, jet: (n) => { hiss('lowpass', 1600, n + 0.15, 0.55, 0, { up: 0.12 }); hiss('bandpass', 3100, n, 0.14, 0, { q: 3, up: 0.12 }); }, swarm: (n) => { for (const h of [148, 157, 171]) motor(R() * 0.05, h, n + 0.1, 0.25); },
+  }, THROATS = [[480, 1500], [340, 2050], [690, 1150], [420, 880], [590, 1750], [520, 1250]];
+  function speak(id, mood) { // select: two syllables, the last higher, as if asking. order: two level ones. attack: three, quick, hard and lower
+    const v = VOICES[id], S = { select: [1, 1.16], order: [1.04, 0.98], attack: [0.98, 0.98, 0.84] }[mood], hard = mood === 'attack', one = (hard ? 0.095 : 0.135) / v.pace, long = S.length * one * 1.15, throat = 1.18 - v.big * 0.5; let last = -1, at = 0.05;
+    BODY[v.body](long + 0.06); S.forEach((n, i) => { let k; do k = Math.floor(R() * THROATS.length); while (k === last); last = k; const d = one * (0.8 + R() * 0.4) * (i === S.length - 1 ? 1.25 : 1); syllable(at, v.hz * n * (0.98 + R() * 0.04), d, hard ? 1.1 : 0.8, THROATS[k].map((f) => f * throat), v.grit); at += d * 1.08; }); if (hard) { clack(at, 0.6); thump(75, 0.09, 0.7, at); }
+  }
+  const MOODS = ['select', 'order', 'attack'], spoken = (n) => n.includes('.'); for (const id in VOICES) for (const m of MOODS) SOUNDS[`${id}.${m}`] = () => speak(id, m);
   // How loud each battle sound is (its loudest 50 ms). The ones not listed are beeps, played as they are.
   const LOUD = { spider: 0.018, wasp: 0.018, rifle: 0.04, buggy: 0.045, gunship: 0.05, turret: 0.075, flak: 0.065, rocket: 0.06, missile: 0.055, cannon: 0.13, titan: 0.17, artillery: 0.15, siege: 0.22, beam: 0.075, punch: 0.03, drill: 0.07, release: 0.02, hack: 0.02, heal: 0.014, weld: 0.009, ping: 0.012, clang: 0.045, sizzle: 0.03, pop: 0.055, burst: 0.085, blast: 0.15, bigblast: 0.22, quake: 0.1, boom1: 0.1, boom2: 0.15, boom3: 0.22, falling: 0.045, crash: 0.18, crash2: 0.24, stomp: 0.06, step: 0.014, dig: 0.012, place: 0.04 };
+  for (const id in VOICES) for (const m of MOODS) LOUD[`${id}.${m}`] = 0.045 + VOICES[id].big * 0.035 + (m === 'attack' ? 0.01 : 0);
   const ECHO = { spider: 0.25, wasp: 0.2, rifle: 0.5, buggy: 0.45, gunship: 0.45, turret: 0.55, flak: 0.5, cannon: 0.7, titan: 0.75, artillery: 0.85, siege: 0.95, beam: 0.9, blast: 0.6, bigblast: 0.75, boom1: 0.4, boom2: 0.55, boom3: 0.7, crash: 0.6, crash2: 0.7, burst: 0.4, pop: 0.45 }; // how much open country each one rings across
   const GAP = { rifle: 60, spider: 70, buggy: 120, gunship: 130, wasp: 130, turret: 110, flak: 110, ping: 70, clang: 90, cannon: 80, titan: 110, artillery: 120, siege: 200, rocket: 100, missile: 120, burst: 70, pop: 80, blast: 90, bigblast: 160, beam: 80, sizzle: 120, punch: 90, drill: 250, quake: 150, release: 180, hack: 300, heal: 400, weld: 420, dig: 260, boom1: 70, boom2: 90, boom3: 150, falling: 150, crash: 150, crash2: 200, stomp: 160, step: 160 }, played = {}; // ms between two of the same, so a battle doesn't roar
 
@@ -86,18 +112,22 @@ window.SFX = (() => {
   const FIELD = (() => { const d = new Float32Array(RATE * 1.1); let low = 0; for (let i = 0; i < d.length; i++) { const t = i / RATE; low += ((R() * 2 - 1) - low) * (0.32 * Math.exp(-t * 3) + 0.03); d[i] = t < 0.03 ? 0 : low * Math.exp(-t * 5.5) * 0.6; } for (const [t, v] of [[0.043, 0.5], [0.071, 0.4], [0.118, 0.3], [0.19, 0.2]]) for (let k = 0; k < 60; k++) d[Math.floor(t * RATE) + k] += v * Math.exp(-k / 14) * (R() * 2 - 1); return buffer(d); })(); // the echo of a wide open place
   function loudest(d) { let top = 0; for (let i = 0; i + 2205 <= d.length; i += 551) { let s = 0; for (let j = 0; j < 2205; j++) s += d[i + j] ** 2; top = Math.max(top, s); } return Math.sqrt(top / 2205); }
   async function render(name) {
-    const real = !!LOUD[name], c = new OfflineAudioContext(1, RATE * 4, RATE); cx = c; tune = real ? 0.93 + R() * 0.14 : 1; to = c.createGain();
+    const real = !!LOUD[name], c = new OfflineAudioContext(1, RATE * (spoken(name) ? 1.6 : 4), RATE); cx = c; tune = real && !spoken(name) ? 0.93 + R() * 0.14 : 1; to = c.createGain();
     if (real) { const w = c.createWaveShaper(), e = c.createConvolver(), g = c.createGain(); to.gain.value = 0.25; w.curve = CURVE; w.oversample = '2x'; to.connect(w); w.connect(c.destination); if (ECHO[name]) { e.buffer = FIELD; g.gain.value = ECHO[name]; w.connect(e); e.connect(g); g.connect(c.destination); } } else to.connect(c.destination);
     SOUNDS[name](); const d = (await c.startRendering()).getChannelData(0); let peak = 0; for (const v of d) peak = Math.max(peak, Math.abs(v)); const k = real ? Math.min(LOUD[name] / loudest(d), 0.95 / peak) : 1; let end = 0; for (let i = 0; i < d.length; i++) { d[i] *= k; if (Math.abs(d[i]) > 0.0008) end = i; }
     const l = d.slice(0, Math.max(2205, end + 1)); for (let i = 1; i <= 400; i++) l[l.length - i] *= i / 400; return buffer(l);
   }
-  let took = 0; const ready = {}, done = (async () => { for (let v = 0; v < 3; v++) for (const n of Object.keys(SOUNDS).reverse()) if (!v || LOUD[n]) (ready[n] = ready[n] || []).push(await render(n)); took = performance.now(); })(); // orders first; battle sounds get three versions, so fast guns don't repeat exactly
-  let busy = []; // when each sound now playing is mostly over
+  let took = 0; const ready = {}, done = (async () => { for (let v = 0; v < 3; v++) for (const n of [...Object.keys(SOUNDS).filter((q) => !spoken(q)).reverse(), ...Object.keys(SOUNDS).filter(spoken)]) if (!v || LOUD[n]) (ready[n] = ready[n] || []).push(await render(n)); took = performance.now(); })(); // orders first, voices last; battle sounds get three versions, so fast guns don't repeat exactly
+  let talking = null, busy = []; // when each sound now playing is mostly over
   return {
-    names: Object.keys(SOUNDS), done, get took() { return took; },
+    names: Object.keys(SOUNDS), voices: Object.keys(VOICES), done, get took() { return took; },
     play(name, { pan = 0, vol = 1 } = {}) {
       const t = performance.now(), l = ready[name]; if (!ac || muted || ac.state !== 'running' || !l || t - (played[name] || -1e9) < (GAP[name] || 0) || vol < 0.03) return false; busy = busy.filter((e) => e > t); if (busy.length > 26 && LOUD[name]) return false; // enough going on already
       played[name] = t; busy.push(t + 350); const s = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner(); s.buffer = l[Math.floor(R() * l.length)]; if (LOUD[name]) s.playbackRate.value = 0.96 + R() * 0.08; g.gain.value = vol; p.pan.value = pan; s.connect(g); g.connect(p); p.connect(out); s.start(); return true;
+    },
+    voice(name) { // one robot speaks at a time: a new answer cuts the last one short. False if it can't be played
+      const l = ready[name]; if (!ac || muted || ac.state !== 'running' || !l) return false; const t = ac.currentTime; if (talking) { talking.gain.setValueAtTime(1, t); talking.gain.linearRampToValueAtTime(0, t + 0.03); }
+      const s = ac.createBufferSource(), g = talking = ac.createGain(); s.buffer = l[Math.floor(R() * l.length)]; s.connect(g); g.connect(out); s.start(); return true;
     },
     async measure(name) { await done; const d = ready[name][0].getChannelData(0); let peak = 0; for (const v of d) peak = Math.max(peak, Math.abs(v)); return { peak, loud: loudest(d), secs: d.length / RATE, data: d }; }, // data: the sound itself
     get muted() { return muted; },
