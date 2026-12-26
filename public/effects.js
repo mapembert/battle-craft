@@ -31,7 +31,7 @@ window.FX = (() => {
     const cloud = (x, y, z, n, wide, size, c, life = 1.2, rise = 12) => { for (let i = 0; i < n; i++) bit('m', x + spread(wide), y + spread(wide * 0.5), z + R() * 2, spread(wide * 0.9), spread(wide * 0.4), rise * (0.4 + R() * 0.8), life * (0.6 + R() * 0.7), size * (0.7 + R() * 0.6), c); };
     const fire = (x, y, z, r) => { for (let i = 0; i < 6 + r * 1.3; i++) { const a = R() * TAU, q = R() * r * 2.6; bit('f', x, y, z + R() * r * 0.4, Math.cos(a) * q, Math.sin(a) * q * 0.6, R() * r * 2.4, 0.22 + R() * 0.3, 1.5 + r * 0.32 * R()); } };
     const glow = (x, y, r, c = '#ffb43c', life = 0.12) => glows.push({ x, y, r, c, life, age: 0 }), ring = (x, y, r, c = '#fff0a8', life = 0.3) => rings.push({ x, y, r, c, life, age: 0 });
-    function mark(x, y, r) { r = [3, 5, 8, 12, 18, 26].find((q) => q >= r) || 26; const near = marks.find((m) => Math.hypot(m.x - x, (m.y - y) * 1.6) < r * 0.6 && m.r >= r); if (near) { near.t = now; return; } marks.push({ x, y, r, t: now, seed: Math.floor(R() * 4) }); if (marks.length > 140) marks.shift(); }
+    function mark(x, y, r) { r = [3, 5, 8, 12, 18, 26, 80].find((q) => q >= r) || 80; const near = marks.find((m) => Math.hypot(m.x - x, (m.y - y) * 1.6) < r * 0.6 && m.r >= r); if (near) { near.t = now; return; } marks.push({ x, y, r, t: now, seed: Math.floor(R() * 4) }); if (marks.length > 140) marks.shift(); }
     const shake = (n, x, y) => { if (!calm) power = Math.min(3, Math.max(power, n * near(x, y))); };
 
     // where a shot lands. z over 6: it hit a flyer, so nothing marks the ground
@@ -71,7 +71,20 @@ window.FX = (() => {
       for (let i = 0; i < 22; i++) after(0.6 + i * 0.35, () => cloud(x, y, 2, 1, size * 0.5, 3.5, SMOKE, 2, 16));
     }
     function lights(size, x, y, c, n = 14) { ring(x, y, size * 1.7, c, 0.6); after(0.15, () => ring(x, y, size * 1.3, '#ffffff', 0.45)); glow(x, y, size * 3, c, 0.5); for (let i = 0; i < n; i++) bit('m', x + spread(size), y + spread(size * 0.5), R() * size, 0, 0, 22 + R() * 14, 0.7 + R() * 0.5, 1, c); } // finished or upgraded
+    function nuke(x, y) { // a Doomsday missile: light, a wall of dust, a burning column and its cap
+      shake(3, x, y); glow(x, y, 210, '#ffd98a', 1.4); glow(x, y, 110, '#ff8a2a', 2.6); mark(x, y, 80); for (let i = 0; i < 9; i++) mark(x + spread(85), y + spread(60), 18); for (const [s, r, c] of [[0, 130, '#ffffff'], [0.12, 175, '#ffb43c'], [0.3, 215, '#c9b48c']]) after(s, () => ring(x, y, r, c, 0.9));
+      for (let i = 0; i < 5; i++) after(i * 0.06, () => { for (let k = 0; k < 4; k++) fire(x + spread(30), y + spread(18), 4 + i * 5 + R() * 10, 13); chunks(x, y, 6, 14, 190, [...METAL, ...EARTH], 2.6); sparks(x, y, 8, 22, 240); });
+      for (let i = 0; i < 60; i++) { const a = i / 60 * TAU, v = 110 + R() * 60; bit('m', x + Math.cos(a) * 20, y + Math.sin(a) * 12, 2, Math.cos(a) * v * 1.7, Math.sin(a) * v, 6 + R() * 8, 1.8 + R() * 1.4, 7, DUST); } // the wall of dust
+      for (let i = 0; i < 34; i++) after(0.1 + i * 0.05, () => { const z = Math.min(88, 8 + i * 4.2); for (let k = 0; k < 5; k++) bit('m', x + spread(11), y + spread(4), z * R(), spread(5), spread(3), 16 + R() * 14, 3.4 + R() * 1.8, 8, pick(['#8a6a52', SMOKE, '#5a4a48'])); if (i < 16) { bit('f', x + spread(11), y, z, spread(14), 0, 34, 0.7, 11); bit('f', x + spread(24), y, z + 20, spread(26), 0, 12, 0.8, 10); } }); // the column
+      for (let i = 0; i < 130; i++) after(0.6 + R() * 0.8, () => { const a = R() * TAU, r = 6 + R() * 40; if (i < 26) bit('f', x + Math.cos(a) * r * 0.7, y, 78 + R() * 18, Math.cos(a) * 12, 0, 8, 1.1, 9); bit('m', x + Math.cos(a) * r, y + Math.sin(a) * r * 0.25, 76 + (1 - r / 46) * 22 + R() * 14, Math.cos(a) * 14, 0, 7 + R() * 5, 4 + R() * 2.5, 12, pick(['#8a6a52', '#a5836a', SMOKE, '#5a4a48'])); }); // the cap
+      for (let i = 0; i < 12; i++) after(1 + i * 0.4, () => cloud(x, y, 2, 2, 50, 4, SMOKE, 2, 14));
+    }
     const chips = (x, y, c = ['#ffb43c', '#8a4a2a', '#c18450']) => { chunks(x, y, 3, 4, 34, c, 1); sparks(x, y, 4, 3, 40); };
+    let beams = []; // laser cutters at work
+    function build(s, dt) { // a building site, called every frame: s needs x, y and size. One job after another: welding, moving an arm, cutting
+      if (s.job && now < s.job.end) { const j = s.job; if (j.k === 'arc' && R() < dt * 22) weld(j.x, j.y, j.z); if (j.k === 'laser' && R() < dt * 30) sparks(j.x + (now - j.t) * j.v, j.y, 0, 2, 40); return; } if (now < (s.rest || 0)) return;
+      const r = R(), k = r < 0.45 ? 'arc' : r < 0.78 ? 'servo' : 'laser', n = k === 'servo' ? 0.5 : 0.6, x = s.x + spread(s.size * 0.8), y = s.y + s.size * (0.1 + R() * 0.3); s.job = { k, t: now, end: now + n, x, y, z: R() * s.size * 0.8, v: spread(14) }; s.rest = now + n + 0.1 + R() * 0.35; say(k, s.x, s.y, 45); if (k === 'laser') beams.push({ ...s.job, top: s.size * 1.7, x0: s.x });
+    }
     const weld = (x, y, z) => { sparks(x, y, z, 4, 36); glow(x, y, 6, '#bfe8ff', 0.07); };
     const dust = (x, y, n = 1, wide = 3) => cloud(x, y, 0, n, wide, 2, DUST, 0.7, 4);
     const hurt = (x, y, z, bad) => { cloud(x, y, z, 1, 1.5, 2, SMOKE, 1.1, 15); if (bad && R() < 0.5) sparks(x, y, z, 3, 35); };
@@ -97,9 +110,9 @@ window.FX = (() => {
         if (b.k === 'f') { const s = Math.max(1, half(b.size * (1.2 - k))); g.globalAlpha = 1; g.fillStyle = HOT[Math.min(4, Math.floor(k * 5))]; g.fillRect(half(x - s / 2), half(y - s / 2), s, s); continue; }
         if (b.k === 'c') { const s = half(Math.max(1, b.size)); g.globalAlpha = clamp((1 - k) * 3); if (b.z > 1) { g.fillStyle = 'rgba(10,11,20,0.35)'; g.fillRect(half(x), half(y + b.z), s, 0.5); } g.fillStyle = b.c; g.fillRect(half(x), half(y), s, s); continue; }
         g.globalAlpha = 1; for (let i = 0; i < 3; i++) { g.fillStyle = i ? b.c || HOT[Math.min(3, 1 + Math.floor(k * 3))] : '#ffffff'; g.fillRect(half(x - b.vx * i * 0.012), half(y - (b.vy - b.vz) * i * 0.012), i ? 0.5 : 1, i ? 0.5 : 1); }
-      } g.globalAlpha = 1;
+      } g.globalAlpha = 1; beams = beams.filter((b) => b.end > now); for (const b of beams) { const x = ox + b.x + (now - b.t) * b.v, y = oy + b.y, X = ox + b.x0, Y = oy + b.y - b.top, n = Math.ceil(Math.hypot(x - X, y - Y) * 2); for (let i = 0; i <= n; i++) { g.fillStyle = (i + Math.floor(now * 60)) % 5 ? '#ff5a4a' : '#fff0e0'; g.fillRect(half(X + (x - X) * i / n), half(Y + (y - Y) * i / n), 1, 1); } g.fillStyle = '#ffffff'; g.fillRect(half(x - 0.5), half(y - 0.5), 2, 2); }
     }
-    return { shot, death, collapse, lights, chips, weld, dust, hurt, after, shake, step, ground, over, clear() { bits = []; marks = []; glows = []; rings = []; later = []; power = 0; }, sway: () => (power < 0.05 ? [0, 0] : [half(spread(power)), half(spread(power))]), get count() { return bits.length; }, get scars() { return marks.length; } };
+    return { shot, death, collapse, nuke, lights, chips, build, weld, dust, hurt, after, shake, step, ground, over, clear() { bits = []; marks = []; glows = []; rings = []; later = []; beams = []; power = 0; }, sway: () => (power < 0.05 ? [0, 0] : [half(spread(power)), half(spread(power))]), get count() { return bits.length; }, get scars() { return marks.length; } };
   }
-  return { make, WEAPONS };
+  return { make, WEAPONS, calm };
 })();

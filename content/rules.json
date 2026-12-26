@@ -1,5 +1,5 @@
 {
-  "_doc": "Rules shared by every map. startUnits: what each player begins with. economy: what each player starts with, how many robots a building can have waiting, what a worker carries, seconds to dig it out, and how much a seam or well holds. range: pixels in one unit of weapon range. sight: how near an enemy must be for a free robot to go after it. leash: how far it will chase. view: how far robots and buildings see, unless they have their own. maxBandwidth: the most anyone can have. research: done at one building, level by level.",
+  "_doc": "Rules shared by every map. startUnits: what each player begins with. economy: what each player starts with, how many robots a building can have waiting, what a worker carries, seconds to dig it out, and how much a seam or well holds. range: pixels in one unit of weapon range. sight: how near an enemy must be for a free robot to go after it. leash: how far it will chase. view: how far robots and buildings see, unless they have their own. maxBandwidth: the most anyone can have. research: done at one building, level by level. missile: built in a silo; mark: seconds a Cipher needs to mark the target, flight: seconds from launch to landing, blast: [pixels from the middle, damage] from the inside out, to friends too.",
   "range": 70,
   "sight": 130,
   "leash": 240,
@@ -21,6 +21,7 @@
     "worker": 6,
     "rifle": 4
   },
+  "missile": {"at": "silo", "name": "Doomsday Missile", "does": "One enormous blast. Select a Cipher and use its Tag Laser (M) to choose where.", "ore": 200, "oil": 200, "time": 75, "mark": 8, "flight": 4, "blast": [[50, 600], [90, 300], [130, 150]]},
   "view": 165,
   "maxBandwidth": 150,
   "research": {

@@ -6,15 +6,15 @@
 'use strict';
 const SH = require('./public/shared.js');
 const T = SH.TILE, TURN = 0.26, N = T / 2, PATHS = 8; // N: spacing of the points a route can use (half a tile, or big robots miss narrow gaps); TURN: radians a tick; PATHS: route searches allowed per tick, the rest wait
-const LIP = SH.LIP, WORK = new Set(['gather', 'raise']), MAX_PLANS = 12, RAW = 0.1; // RAW: the share of its health a building has when work starts; WORK: what workers do; MAX_PLANS: buildings a player can have waiting to be started
-const TOUCH = 8, BARE = 2.5; // a range of 0, in pixels; seconds a hidden robot shows itself after firing
+const LIP = SH.LIP, WORK = new Set(['gather', 'raise', 'enter', 'mark']), MAX_PLANS = 12, RAW = 0.1; // RAW: the share of its health a building has when work starts; WORK: what workers do; MAX_PLANS: buildings a player can have waiting to be started
+const TOUCH = 8, BARE = 2.5, PERCH = 34; // a range of 0, in pixels; seconds a hidden robot shows itself after firing; extra range from inside a bunker (measured from its middle)
 const MAX_STOPS = 12, MAX_ORDERS = 20; // stops in one route; orders per player per tick
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a)), toward = (a, to, by) => angle(a + Math.max(-by, Math.min(by, angle(to - a))));
 
 class Game {
   // seats: [{ id, name }]; seat order picks the start position and colour. opt.units: { kind: count } instead of the rules' startUnits; versus: the same for every seat after the first (a test battle, won by destroying the armed robots; buildings are left alone unless opt.bases is set, and opt.extra gives red more of them, opt.mine the first player); auto: they all attack by themselves
   constructor(content, mapId, seats, opt = {}) {
-    this.C = content; this.map = content.maps[mapId]; this.opt = opt; this.kinds = Object.keys(content.units); this.items = [...this.kinds, ...Object.keys(content.rules.research.list)]; // items: what a building can have in its queue
+    this.C = content; this.map = content.maps[mapId]; this.opt = opt; this.kinds = Object.keys(content.units); this.items = [...this.kinds, ...Object.keys(content.rules.research.list), 'missile']; // items: what a building can have in its queue
     this.g = SH.parseMap(this.map); this.W = this.g.w * T; this.H = this.g.h * T;
     this.tick = 0; this.nextId = 1; this.nextOrder = 1; this.count = new Map(); this.open = new Map();
     this.seats = seats.map((s, i) => ({ ...s, seat: i, start: this.g.starts[i], here: true }));
@@ -22,7 +22,8 @@ class Game {
     this.nodes = ['ore', 'oil'].flatMap((type) => this.g[type].map((t) => ({ id: this.nextId++, type, ...(type === 'oil' ? fit('gas', mid(t)) : mid(t)), left: E.amount[type], ...SH.NODE[type], by: null, pump: null }))); // by: the worker digging there. pump: the oil pump on it
     this.blds = []; for (const s of this.seats) { s.tech = Object.fromEntries(Object.keys(content.rules.research.list).map((k) => [k, 0])); s.stat = { mined: 0, made: 0, lost: 0, kills: 0, razed: 0 }; s.ore = opt.ore ?? E.ore; s.oil = opt.oil ?? E.oil; const p = fit('hq', mid(s.start)); this.raise('hq', s.seat, p.x, p.y); }
     this.block(); this.calm = !!opt.versus && !opt.bases; // calm: nothing attacks buildings
-    for (const kind of opt.extra || []) this.settle(kind, 1); for (const kind of opt.mine || []) this.settle(kind, 0);
+    for (const kind of opt.extra || []) this.settle(kind, 1); for (const kind of opt.mine || []) this.settle(kind, 0); for (const b of this.blds) b.armed = !!opt.armed && b.kind === 'silo';
+    this.marks = []; this.strikes = []; // marks: Ciphers marking a target right now; strikes: missiles on their way
     this.units = []; this.waiting = []; this.hits = []; this.over = false; // hits: shots still in the air
     this.fx = []; // one-off event tuples for the client (explosions, sounds...), cleared by each snapshot
     this.fog = !!opt.fog; for (const s of this.seats) { s.vis = new Uint8Array(this.g.w * this.g.h); s.known = new Map(); } // what each player sees now, a byte a tile; known: buildings as last seen
@@ -39,14 +40,44 @@ class Game {
   weapon(d) { const w = d.weapon, t = (s) => Math.round((s || 0) * SH.TICK); return w ? { damage: w.damage || 0, bonus: w.bonus || 0, heal: w.heal || 0, hack: t(w.hack), every: t(w.every), flight: t(w.flight), still: t(w.still), reach: w.range ? w.range * this.C.rules.range : TOUCH, ground: w.hits !== 'air', air: w.hits !== 'ground', splash: w.splash || 0, any: !!w.any, drop: w.drop || 0 } : null; } // in ticks and pixels
   // ---------- buildings and what is in the ground ----------
   // t: ticks spent on the first in the queue. A building is a plan until a worker gets there (begun), then goes up (done: ticks of work so far) until it is ready. node: the well a pump stands on
-  raise(kind, seat, x, y, ready = true, node = null) { const d = this.C.buildings[kind], b = { id: this.nextId++, kind, seat, x, y, tier: 0, up: 0, size: d.size, r: d.size * 0.8, ...SH.foot(d.size), w: d.weapon ? this.weapon(d) : null, foe: null, aim: 0, cool: 0, detect: d.detect || 0, bld: true, max: d.health, hp: ready ? d.health : d.health * RAW, due: 0, armour: d.armour || 0, bill: 0, queue: [], t: 0, rally: null, ready, begun: ready, done: 0, worked: -9, push: 0, node }; if (node && ready) node.pump = b; this.blds.push(b); return b; }
+  raise(kind, seat, x, y, ready = true, node = null) { const d = this.C.buildings[kind], b = { id: this.nextId++, kind, seat, x, y, tier: 0, up: 0, size: d.size, r: d.size * 0.8, ...SH.foot(d.size), w: d.weapon ? this.weapon(d) : null, foe: null, aim: 0, cool: 0, detect: d.detect || 0, bld: true, max: d.health, hp: ready ? d.health : d.health * RAW, due: 0, armour: d.armour || 0, bill: 0, queue: [], t: 0, rally: null, ready, begun: ready, done: 0, worked: -9, push: 0, node, cargo: d.holds ? [] : null, armed: false }; if (node && ready) node.pump = b; this.blds.push(b); return b; }
   owns(seat, needs) { return Object.entries(needs || {}).every(([k, l]) => this.blds.some((b) => b.seat === seat && b.kind === k && b.ready && b.tier + 1 >= l)); }
   lacking(needs) { const [k, l] = Object.entries(needs)[0]; return `That needs a ${l > 1 ? `level ${l} ` : ''}${this.C.buildings[k].name}`; }
-  item(kind, seat) { const r = this.C.rules.research.list[kind]; return r ? r.levels[this.seats[seat].tech[kind]] : this.C.units[kind]; } // what a queue entry costs and takes; undefined when there is no next level
+  item(kind, seat) { if (kind === 'missile') return this.C.rules.missile; const r = this.C.rules.research.list[kind]; return r ? r.levels[this.seats[seat].tech[kind]] : this.C.units[kind]; } // what a queue entry costs and takes; undefined when there is no next level
   guard(b) { // a building with a gun
     const w = b.w; if (b.foe && (!this.can(b, b.foe) || this.gap(b, b.foe) > w.reach)) b.foe = null; if (!b.foe && (this.tick + b.id) % 5 === 0) b.foe = this.look(b, w.reach); const f = b.foe; if (!f) return;
     const to = Math.atan2(f.y - b.y, f.x - b.x); b.aim = toward(b.aim, to, 0.2); if (this.tick < b.cool || Math.abs(angle(to - b.aim)) > 0.3) return; if (f.due >= f.hp) { b.foe = null; return; }
     const due = w.splash ? 0 : this.harm(w, f, w.damage, b.seat); f.due += due; b.cool = this.tick + w.every; this.fx.push(['s', this.tick, b.id, f.id]); this.hits.push({ at: this.tick + w.flight, due, u: b, f, x: f.x, y: f.y });
+  }
+  holds(b) { const d = this.C.buildings[b.kind]; return (b.tier && d.upgrades[b.tier - 1].holds) || d.holds || 0; }
+  armed(b) { return !!(b.w || (b.cargo && b.cargo.length)); } // a building that shoots
+  shelters(u) { return !u.air && !u.digs && !u.until && u.r <= 8 && !!u.w && u.w.damage > 0 && u.w.reach > TOUCH; } // small robots with a gun
+  enter(u) { // walk to a bunker and climb in
+    const b = u.order.site; if (!this.blds.includes(b)) return this.setOrder(u, null); if (!this.reached(u, b)) { if (!this.go(u, b)) this.setOrder(u, null); return; }
+    this.halt(u); this.setOrder(u, null); if (b.cargo.reduce((a, c) => a + c.band, 0) + u.band > this.holds(b)) { this.fx.push(['m', this.tick, u.seat, `That ${this.C.buildings[b.kind].tiers[b.tier]} is full`]); return; } u.aboard = true; u.inside = b; b.cargo.push(u); this.gone = true;
+  }
+  empty(b) { // everybody out
+    const l = b.cargo; if (!l.length) return; b.cargo = []; const spots = this.place(b.x, b.y + b.ry + 12, l); l.forEach((c, i) => { [c.x, c.y] = spots[i]; c.aboard = false; c.inside = c.foe = null; c.rest = 0; this.units.push(c); });
+  }
+  garrison(b) { // the robots inside shoot by themselves, all from the middle of the bunker
+    b.foe = null; for (const c of b.cargo) {
+      const w = c.w, reach = w.reach + PERCH; c.x = b.x; c.y = b.y; if (c.foe && (!this.can(c, c.foe) || this.gap(c, c.foe) > reach || (c.foe.bld && !this.armed(c.foe) && (this.tick + c.id) % 30 === 0))) c.foe = null; if (!c.foe && (this.tick + c.id) % 6 === 0) c.foe = this.look(c, reach);
+      const f = c.foe; if (!f) continue; b.foe = f; if (this.tick < c.cool) continue; if (f.due >= f.hp) { c.foe = null; continue; }
+      const due = w.splash ? 0 : this.harm(w, f, w.damage, c.seat); f.due += due; c.cool = this.tick + w.every; this.fx.push(['s', this.tick, b.id, f.id, c.kind]); this.hits.push({ at: this.tick + w.flight, due, u: c, f, x: f.x, y: f.y });
+    }
+  }
+
+  // ---------- the Doomsday missile ----------
+  mark(u) { // a Cipher gets near enough, then keeps still while it marks the target; any other order calls it off
+    const o = u.order, M = this.C.rules.missile, [x, y] = o.p; if (!this.blds.includes(o.silo) || !o.silo.armed) return this.setOrder(u, null);
+    if (!o.t && Math.hypot(x - u.x, y - u.y) > this.C.units[this.kinds[u.kind]].marks * this.C.rules.range) { if (!u.path && !u.asked) { if (++o.walks > 6) { this.fx.push(['m', this.tick, u.seat, 'The Cipher can\'t get near enough']); return this.setOrder(u, null); } u.goal = { s: o, p: o.p }; this.ask(u); } return; }
+    this.halt(u); u.a = toward(u.a, Math.atan2(y - u.y, x - u.x), 0.2); if (!o.t++) { o.id = this.nextId++; this.marks.push({ u, o }); this.fx.push(['k', this.tick, u.seat, o.id, Math.round(x), Math.round(y), this.tick + M.mark * SH.TICK, u.id]); return; } if (o.t < M.mark * SH.TICK) return;
+    const at = this.tick + M.flight * SH.TICK; o.silo.armed = false; this.strikes.push({ at, x, y, seat: u.seat }); this.marks = this.marks.filter((q) => q.o !== o); this.fx.push(['j', this.tick, u.seat, o.id, Math.round(x), Math.round(y), at, o.silo.id]); this.setOrder(u, null);
+  }
+  doom() {
+    if (this.marks.length) this.marks = this.marks.filter((q) => { if (q.u.order === q.o && q.u.hp > 0) return true; this.fx.push(['h', this.tick, q.u.seat, q.o.id]); return false; });
+    for (const s of this.strikes) { if (s.at > this.tick) continue; const by = { w: { bonus: 0 }, seat: s.seat, hp: 0 }, B = this.C.rules.missile.blast, n = (f, d) => { const b = B.find(([r]) => d <= r); if (b && f.hp > 0) this.hurt(f, b[1], by); };
+      this.fx.push(['z', this.tick, Math.round(s.x), Math.round(s.y)]); for (const u of this.units) n(u, Math.hypot(u.x - s.x, u.y - s.y) - u.r); if (!this.calm) for (const b of [...this.blds]) if (b.begun) n(b, this.gap({ x: s.x, y: s.y, r: 0, w: { drop: 0 } }, b)); } this.strikes = this.strikes.filter((s) => s.at > this.tick);
   }
   mend() { // repair bays
     for (const b of this.blds) { const m = b.ready && this.C.buildings[b.kind].mend; if (m) for (const u of this.units) if (u.seat === b.seat && u.hp < u.max && this.gap({ x: u.x, y: u.y, r: u.r, w: { drop: 0 } }, b) < m.range) u.hp = Math.min(u.max, u.hp + m.heal / 2); }
@@ -171,7 +202,8 @@ class Game {
   // What a building is told: { k: 'build', at, kind }, { k: 'upgrade', at }, { k: 'cancel', at, i } (up: true for its upgrade) or { k: 'rally', at, node or pts }. Returns why not, or ''.
   manage(s, m) {
     const b = this.blds.find((q) => q.id === m.at && q.seat === s.seat); if (!b) return '';
-    if (m.k === 'cancel' && !b.ready) { this.scrap(b); return ''; } if (!b.ready) return '';
+    if (m.k === 'cancel' && !b.ready) { this.scrap(b); return ''; } if (!b.ready) return ''; if (m.k === 'empty') { if (b.cargo) this.empty(b); return ''; }
+    if (m.k === 'build' && m.kind === 'missile') { const d = this.C.rules.missile; if (b.kind !== d.at) return ''; if (b.armed) return 'That silo has a missile ready'; if (b.queue.length) return 'That is being worked on already'; if (s.ore < d.ore) return 'Not enough ore'; if (s.oil < d.oil) return 'Not enough oil'; s.ore -= d.ore; s.oil -= d.oil; b.queue.push('missile'); return ''; }
     const next = (this.C.buildings[b.kind].upgrades || [])[b.tier];
     if (m.k === 'upgrade') { if (!next || b.up) return ''; if (!this.owns(s.seat, next.needs)) return this.lacking(next.needs); if (s.ore < next.ore) return 'Not enough ore'; if (s.oil < next.oil) return 'Not enough oil'; s.ore -= next.ore; s.oil -= next.oil; b.up = 1; return ''; }
     if (m.k === 'cancel' && m.up) { if (b.up) { s.ore += next.ore; s.oil += next.oil; b.up = 0; } return ''; }
@@ -187,11 +219,11 @@ class Game {
   }
   bandwidth(seat) { // [in use, counting robots being built; the most there can be]
     let used = 0, cap = 0; for (const u of this.units) { if (u.home === seat) used += u.band; if (u.cargo) for (const c of u.cargo) if (c.home === seat) used += c.band; }
-    for (const b of this.blds) if (b.seat === seat && b.ready) { const d = this.C.buildings[b.kind]; cap += (b.tier && d.upgrades[b.tier - 1].bandwidth) || d.bandwidth || 0; for (const k of b.queue) used += this.item(k, seat).bandwidth || 0; } return [used, Math.min(cap, this.C.rules.maxBandwidth)];
+    for (const b of this.blds) if (b.seat === seat && b.ready) { const d = this.C.buildings[b.kind]; if (b.cargo) for (const c of b.cargo) used += c.band; cap += (b.tier && d.upgrades[b.tier - 1].bandwidth) || d.bandwidth || 0; for (const k of b.queue) used += this.item(k, seat).bandwidth || 0; } return [used, Math.min(cap, this.C.rules.maxBandwidth)];
   }
   produce(b) {
     if (b.up) { const d = this.C.buildings[b.kind].upgrades[b.tier]; if (++b.up > d.time * SH.TICK) { b.up = 0; b.tier++; b.hp += d.health - b.max; b.max = d.health; if (d.weapon) b.w = this.weapon(d); this.fx.push(['l', this.tick, b.seat, b.id]); } return; } // robots wait until it is done
-    if (!b.queue.length || ++b.t < this.item(b.queue[0], b.seat).time * SH.TICK) return; b.t = 0; const kind = b.queue.shift(); if (!this.C.units[kind]) { this.seats[b.seat].tech[kind]++; this.fx.push(['r', this.tick, b.seat, kind]); return; }
+    if (!b.queue.length || ++b.t < this.item(b.queue[0], b.seat).time * SH.TICK) return; b.t = 0; const kind = b.queue.shift(); if (kind === 'missile') { b.armed = true; this.fx.push(['a', this.tick, b.seat, b.id]); return; } if (!this.C.units[kind]) { this.seats[b.seat].tech[kind]++; this.fx.push(['r', this.tick, b.seat, kind]); return; }
     this.seats[b.seat].stat.made++; const r = b.rally, n = r && r.node ? r.node : null, u = this.unit(kind, b.seat, b.x, b.y, 0);
     const ore = u.digs && !r ? this.seam(u, 'ore', b, 260) : null, to = r || ore || { x: this.W / 2, y: this.H / 2 }; [u.x, u.y] = this.dock(u, b, to, 6) || this.place(b.x, b.y, [u])[0]; u.a = u.aim = Math.atan2(u.y - b.y, u.x - b.x); this.units.push(u);
     if (u.digs && (ore || n)) this.dig(u, ore || n); else if (r) this.setOrder(u, { k: 'move', stops: [{ to: this.place(r.x, r.y, [u])[0], at: [r.x, r.y] }], i: 0, no: this.nextOrder++ });
@@ -231,7 +263,7 @@ class Game {
   command(id, m) {
     const seat = this.seats.find((s) => s.id === id); if (!seat || seat.out) return '';
     const n = (this.count.get(id) || 0) + 1; this.count.set(id, n); if (n > MAX_ORDERS) return '';
-    if (['build', 'upgrade', 'cancel', 'rally'].includes(m.k)) return this.manage(seat, m); if (!Array.isArray(m.ids)) return '';
+    if (['build', 'upgrade', 'cancel', 'rally', 'empty'].includes(m.k)) return this.manage(seat, m); if (!Array.isArray(m.ids)) return '';
     const ids = new Set(m.ids.slice(0, 500)), us = this.units.filter((u) => u.seat === seat.seat && ids.has(u.id)); if (!us.length) return '';
     if (m.k === 'stop' || m.k === 'hold') { for (const u of us) { this.setOrder(u, null); u.hold = m.k === 'hold'; } return ''; }
     if (m.k === 'place') return this.plan(seat.seat, us, m);
@@ -243,7 +275,13 @@ class Game {
     if (m.k === 'follow') { // lead: one of the player's own robots
       const lead = this.units.find((u) => u.id === m.lead && u.seat === seat.seat && u.hp > 0); if (!lead) return ''; this.tail(us, lead); return '';
     }
-    if (m.k === 'board') { // lead: a Lifter; only ground robots fit
+    if (m.k === 'strike') { // a Cipher marks a target for a missile that is ready
+      const p = Array.isArray(m.pts) && m.pts[0], l = us.filter((u) => this.C.units[this.kinds[u.kind]].marks); if (!l.length || !Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return ''; const x = Math.max(0, Math.min(this.W, p[0])), y = Math.max(0, Math.min(this.H, p[1]));
+      const silo = this.blds.find((b) => b.seat === seat.seat && b.armed && !this.units.some((u) => u.order && u.order.silo === b && !l.includes(u))); if (!silo) return 'You need a Missile Silo with a missile ready'; const u = l.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a));
+      for (const q of l) if (q !== u && q.order && q.order.silo === silo) this.setOrder(q, null); u.hold = false; this.setOrder(u, { k: 'mark', silo, p: [x, y], t: 0, walks: 0, stops: [], i: 0, no: this.nextOrder++, dug: 0 }); return '';
+    }
+    if (m.k === 'board') { // lead: a bunker, for small robots that shoot, or a Lifter; only ground robots fit
+      const site = this.blds.find((b) => b.id === m.lead && b.seat === seat.seat && b.cargo && b.ready); if (site) { const l = us.filter((u) => this.shelters(u)); if (!l.length) return 'Only small robots that shoot can go in there'; for (const u of l) { u.hold = false; this.setOrder(u, { k: 'enter', site, stops: [], i: 0, no: 0, dug: 0 }); } return ''; }
       const lead = this.units.find((u) => u.id === m.lead && u.seat === seat.seat && u.cargo); if (!lead) return ''; const l = us.filter((u) => !u.air), no = this.nextOrder++; if (!l.length) return 'Lifters carry ground robots only';
       for (const u of l) { u.hold = false; this.setOrder(u, { k: 'follow', board: true, lead, want: lead.r + u.r + 8, wait: 0, stops: [], i: 0, no }); } return '';
     }
@@ -307,7 +345,7 @@ class Game {
       if (Math.abs(f.x - u.x) > within + 60 || Math.abs(f.y - u.y) > within + 60 || !this.can(u, f) || (u.skip && u.skip.f === f && u.skip.until > this.tick)) continue;
       const g = this.gap(u, f), s = g + (u.w.heal || (f.w && !f.w.heal && !f.w.hack) ? 0 : 50) + (!u.w.heal && f.due >= f.hp ? 40 : 0) - (u.w.hack ? f.band * 30 : 0); if (g <= within && s < bs) { bs = s; best = f; }
     }
-    if (!u.w.heal && !(u.digs && !u.order)) for (const f of this.blds) if (f.w && f.ready && this.can(u, f)) { const g = this.gap(u, f) , s = g + 10; if (g <= within && s < bs) { bs = s; best = f; } } // guns count as fighters
+    if (!u.w.heal && !(u.digs && !u.order)) for (const f of this.blds) if (this.armed(f) && f.ready && this.can(u, f)) { const g = this.gap(u, f) , s = g + 10; if (g <= within && s < bs) { bs = s; best = f; } } // guns count as fighters
     if (!best && !u.w.heal && !(u.digs && !u.order)) for (const f of this.blds) { if (!this.can(u, f) || (u.skip && u.skip.f === f && u.skip.until > this.tick)) continue; const g = this.gap(u, f); if (g <= within && g < bs) { bs = g; best = f; } } // unarmed buildings only when there is nobody to fight
     return best;
   }
@@ -321,8 +359,8 @@ class Game {
     if (forced && !this.can(u, o.foe)) { const was = o.foe, gone = was.hp > 0 && was.seat !== u.seat && !this.sees(u.seat, was.x, was.y); this.setOrder(u, gone ? { k: 'fight', stops: [{ to: [was.x, was.y], at: [was.x, was.y] }], i: 0, no: this.nextOrder++ } : null); if (w.heal && was.hp > 0 && o.foe.seat === u.seat) this.tail([u], o.foe); return; } // lost sight of it: go and look; mended: stay with it
     if (forced) u.foe = o.foe; else {
       if (u.foe && !this.can(u, u.foe)) this.drop(u);
-      if ((this.tick + u.id) % 6 === 0 && !(u.foe && !(u.foe.bld && !u.foe.w) && this.gap(u, u.foe) <= w.reach) && !(u.cloak && !o && !u.hold)) { // an idle hidden robot doesn't give itself away
-        const f = this.look(u, free ? Math.max(w.reach, this.C.rules.sight) : w.reach); if (f && f !== u.foe && !(u.foe && f.bld && !f.w) && (!u.foe || u.foe.bld || this.gap(u, f) <= w.reach)) { u.foe = f; u.path = u.chasing ? null : u.path; }
+      if ((this.tick + u.id) % 6 === 0 && !(u.foe && !(u.foe.bld && !this.armed(u.foe)) && this.gap(u, u.foe) <= w.reach) && !(u.cloak && !o && !u.hold)) { // an idle hidden robot doesn't give itself away
+        const f = this.look(u, free ? Math.max(w.reach, this.C.rules.sight) : w.reach); if (f && f !== u.foe && !(u.foe && f.bld && !this.armed(f)) && (!u.foe || u.foe.bld || this.gap(u, f) <= w.reach)) { u.foe = f; u.path = u.chasing ? null : u.path; }
       }
     }
     const f = u.foe; if (!f) { u.aim = toward(u.aim, u.a, 0.3); return; }
@@ -354,12 +392,12 @@ class Game {
   }
   harm(w, f, n, seat) { return Math.max(1, (n + (f.armour && !f.bld ? w.bonus : 0)) * (1 + 0.1 * this.seats[seat].tech.weapons) - f.armour - (f.bld ? 0 : this.seats[f.seat].tech.armour)); }
   hurt(f, n, by) {
-    if (f.hp <= 0) return; f.hp -= this.harm(by.w, f, n, by.seat); if (f.bld) { if (f.hp <= 0) { this.seats[by.seat].stat.razed++; this.fell(f); } return; }
-    if (f.hp <= 0) { f.hp = 0; this.seats[by.seat].stat.kills++; this.seats[f.home].stat.lost++; if (f.cargo) for (const c of f.cargo) { c.hp = 0; this.seats[by.seat].stat.kills++; this.seats[c.home].stat.lost++; } this.fx.push(['d', this.tick, f.id, f.kind, f.seat, Math.round(f.x), Math.round(f.y), Math.round(f.a / Math.PI * 128) & 255]); return; }
+    if (f.hp <= 0 || f.inside) return; f.hp -= this.harm(by.w, f, n, by.seat); by = by.inside || by; const foul = by.seat === f.seat; /* a missile spares nobody */ if (f.bld) { if (f.hp <= 0) { if (!foul) this.seats[by.seat].stat.razed++; this.fell(f); } return; }
+    if (f.hp <= 0) { f.hp = 0; if (!foul) this.seats[by.seat].stat.kills++; this.seats[f.home].stat.lost++; if (f.cargo) for (const c of f.cargo) { c.hp = 0; this.seats[by.seat].stat.kills++; this.seats[c.home].stat.lost++; } this.fx.push(['d', this.tick, f.id, f.kind, f.seat, Math.round(f.x), Math.round(f.y), Math.round(f.a / Math.PI * 128) & 255]); return; }
     if (!f.foe && !f.order && !f.hold && f.w && !f.w.heal && by.hp > 0 && this.can(f, by)) f.foe = by; // hit from far away: go after whoever did it
   }
   fell(b) { // a building is destroyed, with whatever it was making
-    b.hp = 0; this.blds = this.blds.filter((q) => q !== b); if (b.node && b.node.pump === b) { b.node.pump = null; if (b.node.left <= 0) this.nodes = this.nodes.filter((q) => q !== b.node); } this.block(); this.fx.push(['x', this.tick, b.id, b.kind, b.seat, Math.round(b.x), Math.round(b.y), b.tier]);
+    b.hp = 0; this.blds = this.blds.filter((q) => q !== b); if (b.node && b.node.pump === b) { b.node.pump = null; if (b.node.left <= 0) this.nodes = this.nodes.filter((q) => q !== b.node); } this.block(); if (b.cargo) this.empty(b); this.fx.push(['x', this.tick, b.id, b.kind, b.seat, Math.round(b.x), Math.round(b.y), b.armed ? 1 : b.tier]);
   }
   lose(s) { // out of the game: everything they had left goes with them
     for (const u of this.units) if (u.until && u.seat === s.seat) this.take(u, u.home, 0);
@@ -383,9 +421,10 @@ class Game {
   step() {
     this.tick++; this.count.clear();
     if (this.opt.auto && this.tick === 3 * SH.TICK) for (const s of this.seats) { const e = this.seats.find((x) => x !== s); if (e) this.command(s.id, { k: 'fight', ids: this.units.filter((u) => u.seat === s.seat).map((u) => u.id), pts: [[(e.start.x + 0.5) * T, (e.start.y + 0.5) * T]] }); }
+    if (this.opt.raid && this.tick === this.opt.raid * SH.TICK && this.seats[1]) this.command(this.seats[1].id, { k: 'fight', ids: this.units.filter((u) => u.seat === 1 && !u.digs).map((u) => u.id), pts: [[(this.seats[0].start.x + 0.5) * T, (this.seats[0].start.y + 0.5) * T]] });
     if (this.tick % 6 === 0) this.scout(); if (this.tick % 5 === 0) this.spot(); for (const u of this.units) if (u.until && this.tick >= u.until) this.take(u, u.home, 0);
-    for (const b of this.blds) { this.produce(b); if (b.w && b.ready) this.guard(b); } if (this.tick % 15 === 0) this.mend();
-    for (const u of this.units) if (u.order && WORK.has(u.order.k)) { if (u.order.k === 'gather') this.gather(u); else this.construct(u); u.aim = toward(u.aim, u.a, 0.3); } else { if (u.w) this.fight(u); if (u.order && u.order.k === 'follow') this.follow(u); }
+    for (const b of this.blds) { this.produce(b); if (b.w && b.ready) this.guard(b); if (b.cargo && b.cargo.length) this.garrison(b); } if (this.tick % 15 === 0) this.mend();
+    for (const u of this.units) if (u.order && WORK.has(u.order.k)) { if (u.order.k === 'gather') this.gather(u); else if (u.order.k === 'raise') this.construct(u); else this[u.order.k](u); u.aim = toward(u.aim, u.a, 0.3); } else { if (u.w) this.fight(u); if (u.order && u.order.k === 'follow') this.follow(u); }
     for (let left = PATHS; left > 0 && this.waiting.length;) {
       const u = this.waiting.shift(); u.asked = false; if (u.hp <= 0) continue; const chase = u.chasing && u.foe; if (chase ? this.gap(u, u.foe) <= u.w.reach : !u.goal && (!u.order || !u.order.stops.length)) continue;
       const to = chase ? (u.foe.bld && !u.air && this.dock(u, u.foe, u)) || [u.foe.x, u.foe.y - u.w.drop] : u.goal ? u.goal.p : u.order.stops[u.order.i].to, fresh = !u.path; this.searched = false; u.path = this.route(u, ...to); left -= this.searched ? 1 : 0.2; if (fresh) { u.best = 1e9; u.stuck = 0; } else if (u.path) u.best = Math.max(u.best, Math.hypot(u.path[0][0] - u.x, u.path[0][1] - u.y));
@@ -395,7 +434,7 @@ class Game {
     for (const u of this.units) { if (u.path) this.walk(u); u.rest = u.moving ? 0 : u.rest + 1; }
     if (this.gone) { this.gone = false; this.units = this.units.filter((u) => !u.aboard); }
     for (const u of this.units) if (u.dropAt && !u.order) { const [x, y] = u.dropAt; u.dropAt = null; if (Math.hypot(x - u.x, y - u.y) < 25) this.unload(u); }
-    this.makeRoom(); this.land(); this.judge(); this.bury();
+    this.makeRoom(); this.land(); this.doom(); this.judge(); this.bury();
     this.spread();
   }
   walk(u) {
@@ -427,26 +466,26 @@ class Game {
 
   leave(id) { const s = this.seats.find((x) => x.id === id); if (s) { s.here = false; if (this.seats.length > 1 && !this.over && !s.out) this.lose(s); else for (const u of this.units) if (u.seat === s.seat) this.setOrder(u, null); } }
   // What a client needs once, at the start
-  startMsg() { return { t: 'start', map: this.map, units: this.C.units, buildings: this.C.buildings, seats: this.seats.map((s) => ({ id: s.id, name: s.name, level: s.level, seat: s.seat, start: s.start })), nodes: this.nodes.map((n) => ({ id: n.id, type: n.type, x: n.x, y: n.y, left: n.left })), economy: this.E, rules: { research: this.C.rules.research, view: this.C.rules.view }, test: this.opt.test || null, fog: this.fog }; }
+  startMsg() { return { t: 'start', map: this.map, units: this.C.units, buildings: this.C.buildings, seats: this.seats.map((s) => ({ id: s.id, name: s.name, level: s.level, seat: s.seat, start: s.start })), nodes: this.nodes.map((n) => ({ id: n.id, type: n.type, x: n.x, y: n.y, left: n.left })), economy: this.E, rules: { research: this.C.rules.research, missile: this.C.rules.missile, view: this.C.rules.view }, test: this.opt.test || null, fog: this.fog }; }
   // What everyone gets 15 times a second. u: [id, kind, seat, x, y, heading (0-255), 1 moving + 2 holding + 4 patrolling + 8 a hidden robot showing itself + 16 carrying ore + 32 carrying oil + 64 digging + 128 hacked, health (0-100), target's id or 0, bandwidth carried by a Lifter that isn't empty].
-  // fx: ['s', tick, shooter, target] a shot; ['d', tick, id, kind, seat, x, y, heading] destroyed; ['w', tick, seat, robots left] a test battle is won; ['n', tick, node, left] something was dug up; ['b', tick, seat, id] a robot was built; ['c', tick, seat, id] a building is finished; ['l', tick, seat, id] one is upgraded; ['x', tick, id, kind, seat, x, y, tier] one is destroyed; ['q', tick, seat, scores] a player is out; ['v', tick, seat or -1, scores] the game is won; ['r', tick, seat, kind] research is done; ['m', tick, seat, text] a message
+  // fx: ['s', tick, shooter, target] a shot; ['d', tick, id, kind, seat, x, y, heading] destroyed; ['w', tick, seat, robots left] a test battle is won; ['n', tick, node, left] something was dug up; ['b', tick, seat, id] a robot was built; ['c', tick, seat, id] a building is finished; ['l', tick, seat, id] one is upgraded; ['x', tick, id, kind, seat, x, y, tier] one is destroyed; ['q', tick, seat, scores] a player is out; ['v', tick, seat or -1, scores] the game is won; ['r', tick, seat, kind] research is done; ['m', tick, seat, text] a message; a shot from inside a bunker also has the robot's kind; ['a', tick, seat, id] a missile is ready; ['k', tick, seat, mark, x, y, until, robot] a target is being marked, ['h', tick, seat, mark] that was called off, ['j', tick, seat, mark, x, y, landing, silo] launched, ['z', tick, x, y] it lands (x is -1 for enemies who can't see the place)
   snapshot() {
     const fx = this.fx, one = (v) => Math.round(v * 10) / 10; this.fx = [];
     return { t: 's', k: this.tick, u: this.units.map((u) => [u.id, u.kind, u.seat, one(u.x), one(u.y), Math.round(u.a / Math.PI * 128) & 255, (u.moving ? 1 : 0) + (u.hold ? 2 : 0) + (u.order && u.order.patrol ? 4 : 0) + (u.cloak && u.bare > this.tick ? 8 : 0) + (u.carry ? (u.carry.type === 'ore' ? 16 : 32) : 0) + (u.order && u.order.dug ? 64 : 0) + (u.until ? 128 : 0), Math.ceil(u.hp / u.max * 100), u.foe ? u.foe.id : 0, ...(u.cargo && u.cargo.length ? [u.cargo.reduce((a, c) => a + c.band, 0)] : [])]), fx };
   }
   view(id, snap) { // a snapshot without what this player can't see
-    const s = this.seats.find((x) => x.id === id);
+    const s = this.seats.find((x) => x.id === id); if (this.fog && s && !s.out && snap.fx.some((e) => e[0] === 'k' || e[0] === 'j')) snap = { ...snap, fx: snap.fx.map((e) => ((e[0] !== 'k' && e[0] !== 'j') || e[2] === s.seat || this.sees(s.seat, e[4], e[5]) ? e : [...e.slice(0, 4), -1, -1, ...e.slice(6)])) };
     if (this.fog && s && !s.out) {
       const at = new Map(this.units.map((u) => [u.id, u])), ok = (q) => { const u = at.get(q); return !u || this.seen(u, s.seat); };
       return { ...snap, u: snap.u.filter((q) => ok(q[0])), fx: snap.fx.filter((e) => e[0] === 's' ? (at.has(e[2]) ? ok(e[2]) : true) && (at.has(e[3]) || at.has(e[2])) && ok(e[3]) : e[0] === 'd' ? e[4] === s.seat || this.sees(s.seat, e[5], e[6]) : e[0] === 'x' ? e[4] === s.seat || this.sees(s.seat, e[5], e[6]) : 'bclrm'.includes(e[0]) ? e[2] === s.seat : true) };
     }
     const no = new Set(this.units.filter((u) => u.cloak && (!s || !this.seen(u, s.seat))).map((u) => u.id)); return no.size ? { ...snap, u: snap.u.filter((q) => !no.has(q[0])) } : snap;
   }
-  // Buildings as a player sees them; null if nothing changed. b: [id, kind, seat, x, y, tier, percent built, 0 ready / 1 a plan (its owner's only) / 2 going up / 3 nobody working on it, the well under it or 0, health (0-100), percent upgraded or 0, target's id or 0]
+  // Buildings as a player sees them; null if nothing changed. b: [id, kind, seat, x, y, tier, percent built, 0 ready / 1 a plan (its owner's only) / 2 going up / 3 nobody working on it, the well under it or 0, health (0-100), percent upgraded or 0, target's id or 0, bandwidth inside a bunker of your own]. A silo with a missile ready shows as tier 1
   sites(id, quiet) { // quiet: only bring up to date what the seat knows (a computer player), without using up the player's update
     const s = this.seats.find((x) => x.id === id); if (!s) return null;
     const all = !this.fog || s.out, K = s.known; for (const [k, q] of K) if (!this.blds.some((b) => b.id === k) && (all || q[2] === s.seat || this.sees(s.seat, q[3], q[4]))) K.delete(k); // remembered until seen to be gone
-    for (const b of this.blds) if (b.seat === s.seat || (b.begun && (all || this.sees(s.seat, b.x, b.y)))) K.set(b.id, [b.id, b.kind, b.seat, Math.round(b.x), Math.round(b.y), b.tier, b.ready ? 100 : Math.floor(b.done / this.C.buildings[b.kind].time / SH.TICK * 50) * 2, b.ready ? 0 : !b.begun ? 1 : this.tick - b.worked < 9 ? 2 : 3, b.node ? b.node.id : 0, Math.ceil(b.hp / b.max * 100), b.up ? Math.max(1, Math.floor(b.up / this.C.buildings[b.kind].upgrades[b.tier].time / SH.TICK * 50) * 2) : 0, b.foe ? b.foe.id : 0]);
+    for (const b of this.blds) if (b.seat === s.seat || (b.begun && (all || this.sees(s.seat, b.x, b.y)))) K.set(b.id, [b.id, b.kind, b.seat, Math.round(b.x), Math.round(b.y), b.armed ? 1 : b.tier, b.ready ? 100 : Math.floor(b.done / this.C.buildings[b.kind].time / SH.TICK * 50) * 2, b.ready ? 0 : !b.begun ? 1 : this.tick - b.worked < 9 ? 2 : 3, b.node ? b.node.id : 0, Math.ceil(b.hp / b.max * 100), b.up ? Math.max(1, Math.floor(b.up / this.C.buildings[b.kind].upgrades[b.tier].time / SH.TICK * 50) * 2) : 0, b.foe ? b.foe.id : 0, b.cargo && b.seat === s.seat ? b.cargo.reduce((a, c) => a + c.band, 0) : 0]);
     if (quiet) return null; const m = { t: 'b', b: [...K.values()] }, now = JSON.stringify(m);
     if (now === s.saw) return null; s.saw = now; return m;
   }
