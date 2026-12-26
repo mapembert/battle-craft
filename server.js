@@ -20,7 +20,7 @@ const json = (res, o) => { res.writeHead(200, { 'content-type': 'application/jso
 const server = http.createServer((req, res) => {
   let url; try { url = decodeURIComponent(req.url.split('?')[0]); } catch (e) { res.writeHead(400); return res.end(); }
   if (url === '/health') return json(res, { ok: true, players: wss.clients.size });
-  if (url === '/tests.json') return json(res, TESTS.TESTS);
+  if (url === '/tests.json') return json(res, TESTS.TESTS); if (url === '/levels.json') return json(res, Object.entries(LEVELS).map(([k, l]) => [k, l.name, l.does]));
   if (url === '/') url = '/index.html';
   if (url === '/content.json') { const C = CONTENT.load(); return json(res, { units: C.units, buildings: C.buildings }); } // for the labs
   if (['/test', '/test/', '/buildings', '/units', '/effects'].includes(url)) url = url.replace(/\/$/, '') + '.html';
@@ -120,9 +120,9 @@ function handle(c, m) { // returns '' (or nothing), or an error to show the play
       const room = new Room('T' + c.id, t); return room.add(c) || room.start();
     }
     case 'map': if (host && Object.hasOwn(CONTENT.load().maps, String(m.map))) { r.map = String(m.map); r.lobby(); } return;
-    case 'solo': { if (r) return; const code = newCode(); if (!code) return 'No free room codes'; const room = new Room(code); room.bots = ['normal']; return room.add(c); }
+    case 'solo': { if (r) return; const code = newCode(); if (!code) return 'No free room codes'; const room = new Room(code); room.bots = [Object.hasOwn(LEVELS, m.level) ? m.level : 'medium']; return room.add(c); }
     case 'bot': { // the host adds a computer player, changes its level, or takes it out
-      if (!host) return; if (m.add) { if (r.count() >= r.seats()) return 'There is no free place on this map'; r.bots.push('normal'); } else if (!r.bots[m.i]) return; else if (m.level && Object.hasOwn(LEVELS, m.level)) r.bots[m.i] = m.level; else if (m.out) r.bots.splice(m.i, 1); r.lobby(); return;
+      if (!host) return; if (m.add) { if (r.count() >= r.seats()) return 'There is no free place on this map'; r.bots.push(r.bots[r.bots.length - 1] || 'medium'); } else if (!r.bots[m.i]) return; else if (m.level && Object.hasOwn(LEVELS, m.level)) r.bots[m.i] = m.level; else if (m.out) r.bots.splice(m.i, 1); r.lobby(); return;
     }
     case 'start': return host ? r.start() : '';
     case 'cmd': return r && r.game ? r.game.command(c.id, m) : '';

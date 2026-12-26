@@ -59,7 +59,7 @@ function renderLobby(m) {
 }
 $('name').value = localStorage.getItem('bc_name') || '';
 $('name').onchange = () => { localStorage.setItem('bc_name', $('name').value); send({ t: 'name', name: $('name').value }); };
-$('bHost').onclick = () => send({ t: 'create' }); $('bSolo').onclick = () => send({ t: 'solo' }); $('bBot').onclick = () => send({ t: 'bot', add: true });
+$('bHost').onclick = () => send({ t: 'create' }); fetch('/levels.json').then((r) => r.json()).then((l) => { for (const [level, name, does] of l) { const b = document.createElement('button'), n = document.createElement('b'), d = document.createElement('small'); n.textContent = name; d.textContent = does; b.dataset.level = level; b.append(n, d); b.onclick = () => send({ t: 'solo', level }); $('levels').append(b); } }).catch(() => {}); $('bBot').onclick = () => send({ t: 'bot', add: true });
 $('bJoin').onclick = () => send({ t: 'join', code: $('code').value });
 $('code').onkeydown = (e) => { if (e.key === 'Enter') $('bJoin').click(); };
 $('map').onchange = () => send({ t: 'map', map: $('map').value });

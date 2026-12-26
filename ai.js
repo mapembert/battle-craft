@@ -3,17 +3,18 @@
 'use strict';
 const SH = require('./public/shared.js');
 const SEC = SH.TICK, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-// every: seconds between thoughts. workers: how many it wants. first: army size (in bandwidth) of its first attack; grow: how much bigger each next one is. bases: how many Mainframes. waits: seconds before its first attack. army: how much of one it wants before spending on anything else. wary: it pulls back from a fight it is losing.
+// every: seconds between thoughts. workers: how many it wants. first: army size (in bandwidth) of its first attack; grow: how much bigger each next one is. bases: how many Mainframes. waits: seconds before its first attack. army: how much of one it wants before spending on anything else. rest: seconds between attacks (25 if not given). most: the biggest army it keeps, in bandwidth. wary: it pulls back from a fight it is losing.
 const LEVELS = {
-  easy: { name: 'Easy', every: 3, workers: 14, first: 10, grow: 5, bases: 1, waits: 300, queue: 1, army: 0.8, plan: ['barracks', 'gas', 'barracks+2', 'turret', 'factory', 'armory', 'barracks*2', 'factory+2'] },
-  normal: { name: 'Normal', every: 1.5, workers: 26, first: 14, grow: 8, bases: 2, waits: 210, queue: 1, army: 1, plan: ['barracks', 'gas', 'barracks*2', 'barracks+2', 'factory', 'turret', 'armory', 'hq*2', 'weapons', 'gas*2', 'factory+2', 'flak', 'hq+2', 'armour', 'supply+2', 'airfield', 'factory*2', 'weapons+2', 'hq+3', 'factory+3', 'barracks+3'] },
-  hard: { name: 'Hard', every: 0.6, workers: 40, first: 26, grow: 14, bases: 3, waits: 200, queue: 2, army: 1.5, wary: true, plan: ['barracks', 'gas', 'barracks*2', 'barracks+2', 'factory', 'hq*2', 'armory', 'weapons', 'gas*2', 'factory+2', 'turret', 'factory*2', 'hq+2', 'armour', 'flak', 'supply+2', 'weapons+2', 'hq*3', 'airfield', 'armour+2', 'hq+3', 'factory+3', 'gas*3', 'airfield+2', 'barracks+3', 'weapons+3', 'armour+3', 'airfield+3', 'factory*3'] },
+  easy: { name: 'Easy', does: 'Small attacks, a long way apart. For learning the game.', every: 4, workers: 9, first: 4, grow: 2, bases: 1, waits: 420, rest: 140, most: 13, queue: 1, army: 0.5, plan: ['barracks', 'gas', 'barracks+2', 'turret', 'factory'] },
+  medium: { name: 'Medium', does: 'Builds up steadily and gives you time between attacks.', every: 3, workers: 13, first: 8, grow: 4, bases: 1, waits: 330, rest: 90, most: 26, queue: 1, army: 0.7, plan: ['barracks', 'gas', 'barracks+2', 'factory', 'turret', 'barracks*2', 'armory', 'factory+2', 'weapons', 'hq+2', 'airfield'] },
+  hard: { name: 'Hard', does: 'Attacks early and keeps coming.', every: 1.5, workers: 26, first: 14, grow: 8, bases: 2, waits: 210, queue: 1, army: 1, plan: ['barracks', 'gas', 'barracks*2', 'barracks+2', 'factory', 'turret', 'armory', 'hq*2', 'weapons', 'gas*2', 'factory+2', 'flak', 'hq+2', 'armour', 'supply+2', 'airfield', 'factory*2', 'weapons+2', 'hq+3', 'factory+3', 'barracks+3'] },
+  expert: { name: 'Expert', does: 'Expands fast, researches everything and picks its fights.', every: 0.6, workers: 40, first: 26, grow: 14, bases: 3, waits: 200, queue: 2, army: 1.5, wary: true, plan: ['barracks', 'gas', 'barracks*2', 'barracks+2', 'factory', 'hq*2', 'armory', 'weapons', 'gas*2', 'factory+2', 'turret', 'factory*2', 'hq+2', 'armour', 'flak', 'supply+2', 'weapons+2', 'hq*3', 'airfield', 'armour+2', 'hq+3', 'factory+3', 'gas*3', 'airfield+2', 'barracks+3', 'weapons+3', 'armour+3', 'airfield+3', 'factory*3'] },
 };
 const LIKES = { rifle: 5, shield: 3, spider: 0.4, repair: 0.8, rocket: 3, hacker: 0.5, cipher: 0.6, buggy: 2, tank: 5, artillery: 2.5, flakwalker: 0.3, burrower: 1, titan: 6, scout: 0.3, gunship: 3, lifter: 0, bomber: 1.5, hive: 5 };
 
 class Bot {
   constructor(game, id, level) {
-    this.g = game; this.id = id; this.seat = game.seats.find((s) => s.id === id); this.me = this.seat.seat; this.L = LEVELS[level] || LEVELS.normal; this.next = 1 + this.me; this.rng = 7 + this.me * 131 + game.seats.length;
+    this.g = game; this.id = id; this.seat = game.seats.find((s) => s.id === id); this.me = this.seat.seat; this.L = LEVELS[level] || LEVELS.medium; this.next = 1 + this.me; this.rng = 7 + this.me * 131 + game.seats.length;
     this.size = this.L.first; this.wave = null; this.last = 0; this.rallied = new Set();
     this.fields = []; for (const n of game.nodes) if (n.type === 'ore') { const f = this.fields.find((q) => q.l.some((m) => dist(m, n) < 90)); if (f) f.l.push(n); else this.fields.push({ l: [n] }); }
     const G = game.g, seen = new Uint8Array(G.w * G.h), todo = [[this.seat.start.x, this.seat.start.y]]; while (todo.length) { const [x, y] = todo.pop(), t = G.at(x, y); if (!t || !t.walk || seen[y * G.w + x]) continue; seen[y * G.w + x] = 1; todo.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]); }
@@ -81,6 +82,7 @@ class Bot {
   foes(p, r) { const g = this.g; return g.units.filter((u) => u.seat !== this.me && dist(u, p) < r && g.seen(u, this.me)); }
   train() {
     const g = this.g, seenAir = g.units.some((u) => u.air && u.seat !== this.me && u.w && g.seen(u, this.me)); if (seenAir) this.air = g.tick;
+    if (this.L.most && this.army.reduce((t, u) => t + u.band, 0) + this.blds.reduce((t, b) => t + b.queue.reduce((q, k) => q + ((g.C.units[k] || {}).gathers ? 0 : (g.C.units[k] || {}).bandwidth || 0), 0), 0) >= this.L.most) return;
     for (const b of this.blds) {
       if (!b.ready || b.up || !['barracks', 'factory', 'airfield'].includes(b.kind) || b.queue.length >= this.L.queue) continue; const name = g.C.buildings[b.kind].name;
       if (!this.rallied.has(b.id)) { this.rallied.add(b.id); this.cmd('rally', { at: b.id, pts: [[this.front.x, this.front.y]] }); }
@@ -105,11 +107,11 @@ class Bot {
       if (this.L.wary) { const them = this.foes(w, 240).reduce((t, u) => t + (u.w ? u.band : 0), 0) + g.blds.filter((b) => b.w && b.ready && b.seat !== this.me && dist(b, w) < 240 && g.sees(this.me, b.x, b.y)).length * 3; if (them > left * 1.5 && dist(w, this.home) > 350) { this.go(l, this.front, 'move'); this.wave = null; this.last = now; this.size = Math.max(this.size, Math.min(90, them * 1.3)); return; } }
       if (w.stage) { const close = l.filter((u) => dist(u, w.stage) < 130).length; if (close > l.length * 0.7 || now > w.until) { w.stage = null; w.sent = 0; } else return; }
       const idle = l.filter((u) => !u.order && !u.foe); if (idle.length > l.length * 0.4 || now - w.sent > 20 * SEC || !w.sent) { const t = this.target(); if (t) { this.go(w.sent && now - w.sent <= 20 * SEC ? idle : l.filter((u) => !u.chasing), t); w.sent = now; } }
-      const more = all.filter((u) => !w.ids.has(u.id)); if (more.reduce((t, u) => t + u.band, 0) >= Math.max(8, w.size * 0.4)) { for (const u of more) w.ids.add(u.id); w.size += more.reduce((t, u) => t + u.band, 0) * 0.6; const t = this.target(); if (t) this.go(more, t); } return;
+      const more = all.filter((u) => !w.ids.has(u.id)); if (!this.L.rest && more.reduce((t, u) => t + u.band, 0) >= Math.max(8, w.size * 0.4)) { for (const u of more) w.ids.add(u.id); w.size += more.reduce((t, u) => t + u.band, 0) * 0.6; const t = this.target(); if (t) this.go(more, t); } return;
     }
-    const [used, cap] = g.bandwidth(this.me); if ((size >= this.size && now > this.L.waits * SEC && now - this.last > 25 * SEC) || (used > cap - 4 && size > 60)) {
+    const [used, cap] = g.bandwidth(this.me); if ((size >= this.size && now > this.L.waits * SEC && now - this.last > (this.L.rest || 25) * SEC) || (used > cap - 4 && size > 60)) {
       const t = this.target(); if (!t) return; const d = dist(t, this.home), k = Math.max(0, d - 330) / d, stage = d > 450 ? { x: this.home.x + (t.x - this.home.x) * k, y: this.home.y + (t.y - this.home.y) * k } : null;
-      this.wave = { ids: new Set(all.map((u) => u.id)), size, stage, until: now + 30 * SEC, sent: 0, x: this.home.x, y: this.home.y }; this.size += this.L.grow; this.waves = (this.waves || 0) + 1; this.go(all, stage || t); if (!stage) this.wave.sent = now;
+      this.wave = { ids: new Set(all.map((u) => u.id)), size, stage, until: now + 30 * SEC, sent: 0, x: this.home.x, y: this.home.y }; this.size += this.L.grow; this.waves = (this.waves || 0) + 1; this.began = this.began || now; this.go(all, stage || t); if (!stage) this.wave.sent = now;
     }
   }
 }

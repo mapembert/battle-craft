@@ -4,8 +4,8 @@
 'use strict';
 const MIXED = { rifle: 14, shield: 6, rocket: 5, repair: 3, buggy: 4, tank: 5, artillery: 2, flakwalker: 2, gunship: 3, scout: 1 };
 const TESTS = [
-  { k: 'skirmish', name: 'Against the computer', desc: 'A whole game against a Normal computer player, with the map hidden until you explore it.', map: 'broken-ridge', ai: 'normal', fog: true },
-  { k: 'watch', name: 'Watch the computer', desc: 'Two Hard computer players against each other with nothing hidden, Blue against Red. Just look around, or give Blue a hand.', map: 'broken-ridge', ai: 'hard', plays: 'hard' },
+  ...[['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard'], ['expert', 'Expert']].map(([ai, name]) => ({ k: 'skirmish-' + ai, name: 'Against the computer: ' + name, desc: 'A whole game, with the map hidden until you explore it.', map: 'broken-ridge', ai, fog: true })),
+  { k: 'watch', name: 'Watch the computer', desc: 'Two Expert computer players against each other with nothing hidden, Blue against Red. Just look around, or give Blue a hand.', map: 'broken-ridge', ai: 'expert', plays: 'expert' },
   { k: 'arsenal', name: 'Every building', desc: 'All the buildings finished, with plenty of ore and oil, and red raiders for your guns to shoot at.', map: 'proving-ground', units: { worker: 8, rifle: 4, lifter: 1 }, ore: 5000, oil: 5000, mine: ['barracks', 'factory', 'airfield', 'armory', 'radar', 'repair', 'turret', 'flak', 'siege', 'supply', 'supply', 'supply', 'refinery'], versus: { rifle: 4, tank: 1, scout: 2 }, bases: true },
   { k: 'economy', name: 'Economy', desc: 'Workers, 500 ore, and a Mainframe that builds more. Click it and press Q.', map: 'proving-ground', units: { worker: 6 }, ore: 500 },
   { k: 'building', name: 'Building', desc: 'Workers with plenty of ore and oil. Select one, press Q, E or R, and click to place.', map: 'proving-ground', units: { worker: 6, rifle: 4 }, ore: 1500, oil: 300 },
