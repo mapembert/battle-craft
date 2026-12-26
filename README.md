@@ -61,6 +61,8 @@ npm start
 
 Then open <http://localhost:3300>. To play with friends, one of you hosts a game and gives the others its 4-digit code.
 
+**In a GitHub Codespace:** choose Code, Codespaces, Create codespace on main. The game starts by itself; if its page doesn't open, use the globe button beside "Battle Craft" in the Ports tab.
+
 ## Controls
 
 | | |

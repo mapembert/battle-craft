@@ -1,0 +1,11 @@
+{
+  "name": "Battle Craft",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:20",
+  "postCreateCommand": "npm ci",
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "forwardPorts": [80],
+  "portsAttributes": {
+    "80": { "label": "Battle Craft", "onAutoForward": "openBrowser" },
+    "3300": { "label": "Battle Craft", "onAutoForward": "openBrowser" }
+  }
+}
