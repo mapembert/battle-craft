@@ -1,25 +1,12 @@
-// Scenarios for the /test page: private solo games that are never saved. units: the army, instead of the rules' startUnits.
-// versus: a red army to fight. auto: both sides attack by themselves after 3 seconds; the player can still give orders. ore, oil: what everyone starts with. ai: a computer player of this level; plays: a computer of this level plays the player's own side too; fog: hide what can't be seen.
-// bases: with versus, buildings can be attacked and losing them all loses the game (otherwise it is a battle of robots only). extra: more buildings for red; raid: seconds until red attacks; armed: silos start with a missile; mine: for the player.
+// Bots against bots: the game on the /test page, as chosen there.
 'use strict';
-const MIXED = { rifle: 14, shield: 6, rocket: 5, repair: 3, buggy: 4, tank: 5, artillery: 2, flakwalker: 2, gunship: 3, scout: 1 };
-const TESTS = [
-  ...[['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard'], ['expert', 'Expert']].map(([ai, name]) => ({ k: 'skirmish-' + ai, name: 'Against the computer: ' + name, desc: 'A whole game, with the map hidden until you explore it.', map: 'broken-ridge', ai, fog: true })),
-  { k: 'watch', name: 'Watch the computer', desc: 'Two Expert computer players against each other with nothing hidden, Blue against Red. Just look around, or give Blue a hand.', map: 'broken-ridge', ai: 'expert', plays: 'expert' },
-  { k: 'arsenal', name: 'Every building', desc: 'All the buildings finished, with plenty of ore and oil, and red raiders for your guns to shoot at.', map: 'proving-ground', units: { worker: 8, rifle: 4, lifter: 1 }, ore: 5000, oil: 5000, mine: ['barracks', 'factory', 'airfield', 'armory', 'radar', 'repair', 'turret', 'flak', 'siege', 'supply', 'supply', 'supply', 'refinery'], versus: { rifle: 4, tank: 1, scout: 2 }, bases: true },
-  { k: 'bunker', name: 'Hold the bunkers', desc: 'Right click a bunker with your Rifle and Rocket Bots to send them in. A red force attacks after 25 seconds.', map: 'proving-ground', units: { worker: 4, rifle: 8, rocket: 2 }, ore: 600, oil: 200, mine: ['barracks', 'supply', 'supply', 'bunker', 'bunker'], versus: { rifle: 14, shield: 4, tank: 2 }, bases: true, raid: 25 },
-  { k: 'doomsday', name: 'Doomsday', desc: 'A Missile Silo with its missile ready, and two Ciphers. Select one, press Tag Laser (M) and click on the red base.', map: 'proving-ground', units: { worker: 6, cipher: 2, scout: 1 }, ore: 3000, oil: 3000, mine: ['barracks', 'supply', 'supply', 'silo'], armed: true, versus: { worker: 4, rifle: 10, tank: 3 }, bases: true, extra: ['barracks', 'supply', 'supply', 'factory', 'turret'] },
-  { k: 'economy', name: 'Economy', desc: 'Workers, 500 ore, and a Mainframe that builds more. Click it and press Q.', map: 'proving-ground', units: { worker: 6 }, ore: 500 },
-  { k: 'building', name: 'Building', desc: 'Workers with plenty of ore and oil. Select one, press Q, E or R, and click to place.', map: 'proving-ground', units: { worker: 6, rifle: 4 }, ore: 1500, oil: 300 },
-  { k: 'upgrade', name: 'Upgrades', desc: 'A Bot Assembler ready to upgrade (V), with plenty of ore and oil, and a few red robots to try a Hacker on.', map: 'proving-ground', units: { worker: 6, rifle: 4, hacker: 2 }, ore: 2000, oil: 900, mine: ['barracks', 'supply', 'supply'], versus: { tank: 1, rifle: 2 }, bases: true },
-  { k: 'siege', name: 'Attack a base', desc: 'You have an army, red has a guarded base. Destroy every red building to win.', map: 'proving-ground', units: { worker: 4, rifle: 14, shield: 5, rocket: 4, tank: 4, repair: 2 }, ore: 500, versus: { worker: 4, rifle: 6, shield: 2, tank: 1 }, bases: true, extra: ['barracks', 'supply', 'supply', 'gas'] },
-  { k: 'battle', name: 'Battle', desc: 'Two equal mixed armies charge each other. Watch, or take command of Blue.', map: 'proving-ground', units: MIXED, versus: MIXED, auto: true },
-  { k: 'giants', name: 'Battle of giants', desc: 'Titans, a Hive Ship, Bombers, Burrowers and Ciphers against the same.', map: 'proving-ground', units: { titan: 2, hive: 1, bomber: 3, burrower: 3, cipher: 3, flakwalker: 4, rocket: 6, repair: 4, scout: 1 }, versus: { titan: 2, hive: 1, bomber: 3, burrower: 3, cipher: 3, flakwalker: 4, rocket: 6, repair: 4, scout: 1 }, auto: true },
-  { k: 'practice', name: 'Target practice', desc: 'One of each for you, and a red force that waits by its base but fights back.', map: 'proving-ground', units: { worker: 1, rifle: 4, shield: 2, spider: 1, repair: 2, rocket: 2, cipher: 1, buggy: 2, tank: 2, artillery: 1, flakwalker: 1, burrower: 1, titan: 1, scout: 1, gunship: 2, bomber: 1, hive: 1 }, bases: true, versus: { rifle: 10, shield: 4, rocket: 3, tank: 3, cipher: 1, gunship: 2 } },
-  { k: 'all', name: 'One of each', desc: 'All 19 kinds of robot, to select, send and set patrolling.', map: 'proving-ground', units: { worker: 2, rifle: 2, shield: 1, spider: 1, repair: 1, rocket: 1, hacker: 1, cipher: 1, buggy: 1, tank: 1, artillery: 1, flakwalker: 1, burrower: 1, titan: 1, scout: 1, gunship: 1, lifter: 1, bomber: 1, hive: 1 } },
-  { k: 'squad', name: 'Small army', desc: 'A few robots of several kinds, for trying the controls.', map: 'proving-ground', units: { worker: 4, rifle: 6, rocket: 2, buggy: 2, tank: 2, scout: 1, gunship: 2 } },
-  { k: 'army', name: 'Big army', desc: '120 robots at once: checks crowds, routes and speed.', map: 'proving-ground', units: { rifle: 50, shield: 14, rocket: 14, buggy: 12, tank: 12, artillery: 4, titan: 2, gunship: 8, scout: 4 } },
-  { k: 'crowd', name: 'Rifle Bot crowd', desc: 'Rifle Bots packed close together: can you tell them apart?', map: 'proving-ground', units: { rifle: 24, tank: 2 } },
-  { k: 'empty', name: 'Empty field', desc: 'The placeholder map with nothing on it: checks the camera and the pixel scaling.', map: 'proving-ground', units: {} },
-];
-module.exports = { TESTS, find: (k) => TESTS.find((t) => t.k === k) || null };
+const SH = require('./public/shared.js');
+
+// q: { sides: 'robots.hard.0,swarm.expert.1', map, speed } from the page's address; never trust it. sides: force, level and team of each. The person watches from the first side, which a computer plays (`plays`). Returns the game, or why not
+function bots(q, C, levels) {
+  const sides = String(q.sides || '').split(',').slice(0, SH.MAX_PLAYERS + 1).map((t) => { const [force, level, team] = t.split('.'); return { force, level, team: +team }; }), map = String(q.map), speed = +q.speed;
+  if (sides.length < 2 || sides.length > SH.MAX_PLAYERS || sides.some((p) => !Object.hasOwn(C.rules.forces, p.force) || !Object.hasOwn(levels, p.level) || ![0, 1, 2, 3].includes(p.team))) return 'Choose 2 to 4 sides on the test page first';
+  if (!Object.hasOwn(C.maps, map)) return 'Unknown map'; const room = SH.parseMap(C.maps[map]).starts.length; if (sides.length > room) return `That map is for ${room} players at most`; if (new Set(sides.map((p) => p.team)).size < 2) return 'Everybody is on the same team. Put somebody on another one';
+  return { k: 'bots', name: 'Bots against bots', map, sides, plays: sides[0].level, watch: true, speed: speed && SH.SPEEDS.includes(speed) ? speed : 1 };
+}
+module.exports = { bots };

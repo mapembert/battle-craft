@@ -35,10 +35,10 @@
 <div id="bar" class="hidden">
   <canvas id="mini" aria-label="Map overview"></canvas>
   <div id="selBox"><div id="selName"></div><div id="selInfo"></div><div id="sel"></div></div>
-  <div id="help"><b>Left click</b> or drag: select. <b>Right click</b>: send, attack an enemy, or follow a friend. <b>Right drag</b>: patrol.<br><b>F</b> then click: advance and fight. <b>Shift</b>: add. <b>B</b>: your base. <b>Q E R...</b>: build. <b>I</b>: idle worker. <b>W A S D</b>: move the map. <b>Wheel</b>: zoom. <b>Ctrl + 1-9</b>: make a group. <b>Alt + click</b>: show your team a place. <b>Space</b>: go there.</div>
+  <div id="help"><b>Left click</b> or drag: select. <b>Right click</b>: send, attack an enemy, or follow a friend. <b>Right drag</b>: patrol.<br><b>F</b> then click: advance and fight. <b>Shift</b>: add. <b>B</b>: your base. <b>Q E R...</b>: build. <b>I</b>: idle worker. <b>W A S D</b>: move the map. <b>Wheel</b>: zoom. <b>, . /</b>: slower, faster, pause. <b>Ctrl + 1-9</b>: make a group. <b>Alt + click</b>: show your team a place. <b>Space</b>: go there.</div>
   <span class="grow"></span>
   <div id="cmds"><div id="make"></div><div id="orders"><button id="cFight">Attack (F)</button><button id="cPatrol">Patrol (P)</button><button id="cStop">Stop (X)</button><button id="cHold">Hold (H)</button><button id="cDrop" class="hidden">Unload (U)</button><button id="cMark" class="hidden">Tag Laser (M)</button></div></div>
-  <div id="side"><span id="info"></span><span id="zoomRow"><button id="zOut" aria-label="Zoom out">&minus;</button><span id="zoom"></span><button id="zIn" aria-label="Zoom in">+</button></span><button id="bSound" aria-expanded="false">Options</button><button id="bQuit">Quit</button></div>
+  <div id="side"><span id="info"></span><span id="zoomRow"><button id="zOut" aria-label="Zoom out">&minus;</button><span id="zoom"></span><button id="zIn" aria-label="Zoom in">+</button></span><span id="speedRow"><button id="sSlow" aria-label="Slower" title="Slower (,)">&minus;</button><button id="speed" title="Pause, or go on (/)">Speed 1x</button><button id="sFast" aria-label="Faster" title="Faster (.)">+</button></span><button id="bSound" aria-expanded="false">Options</button><button id="bQuit">Quit</button></div>
 </div>
 <div id="res" class="hidden"><span title="Ore: right click a seam with workers"><i class="ore"></i>Ore <b id="rOre">0</b></span><span title="Oil: right click your Oil Pump with workers"><i class="oil"></i>Oil <b id="rOil">0</b></span><span title="Bandwidth: how many robots you can control"><i class="band"></i>Bandwidth <b id="rBand">0 / 0</b></span><button id="bIdle" class="hidden"></button></div>
 <div id="end" class="panel hidden"><h1 id="endTitle" class="logo"></h1><p id="endText" class="sub"></p><table id="endTable"></table><div class="row"><button id="bEndLeave">Leave the game</button><button id="bEndWatch">Keep watching</button></div></div>
@@ -53,6 +53,10 @@
 <script src="pool.js"></script>
 <script src="buildings.js"></script>
 <script src="units.js"></script>
+<script src="creatures.js"></script>
+<script src="creatures-more.js"></script>
+<script src="grove.js"></script>
+<script src="swarm.js"></script>
 <script src="audio.js"></script>
 <script src="effects.js"></script>
 <script src="candy.js"></script>

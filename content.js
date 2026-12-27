@@ -19,6 +19,8 @@ function load() {
     if (!(u.health > 0) || !(u.size > 0) || !(u.speed > 0)) problems.push(`units.json: ${id} needs health, size and speed`);
     if (w && (!(w.every > 0) || !(w.range >= 0) || !(w.heal > 0 || w.hack > 0 || (w.damage > 0 && ['ground', 'air', 'both'].includes(w.hits))))) problems.push(`units.json: ${id} has a bad weapon`); }
   for (const id in buildings) { const b = buildings[id]; if (b.time && !(b.size > 0 && b.health > 0 && b.ore >= 0 && b.oil >= 0)) problems.push(`buildings.json: ${id} needs size, health, ore and oil`); }
+  for (const id in buildings) { const b = buildings[id]; b.force = b.force || 'robots'; b.role = b.role || id; } for (const id in units) units[id].force = units[id].force || 'robots';
+  for (const f in rules.forces) { const at = {}; for (const id in buildings) if (buildings[id].force === f && buildings[id].time) at[buildings[id].role] = id; rules.forces[f].kinds = at; for (const k of ['hq', 'gas', 'supply', 'barracks']) if (!at[k]) problems.push(`rules.json: ${f} has no building for the role ${k}`); } // kinds: { role: its building }
   if (problems.length) console.warn('[content] ' + problems.join('\n[content] '));
   return { rules, units, buildings, maps, problems };
 }

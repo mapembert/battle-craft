@@ -11,7 +11,7 @@ const n = ['arsenal', 'effects', 'units', 'build', 'upgrade', 'game', 'splash', 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
-  const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '../..'), env: { ...process.env, PORT, BC_DATA: tmp }, stdio: ['ignore', 'ignore', 'inherit'] });
+  const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '../..'), env: { ...process.env, PORT, BC_DATA: tmp, BC_SCENES: path.join(__dirname, 'scenes.js') }, stdio: ['ignore', 'ignore', 'inherit'] });
   const br = spawn(EDGE, ['--headless=new', '--disable-gpu', ...(process.env.SOUND ? [] : ['--mute-audio']), '--remote-debugging-port=' + CDP, '--user-data-dir=' + path.join(tmp, 'edge'), '--window-size=1500,900', 'about:blank']);
   let ws;
   try {

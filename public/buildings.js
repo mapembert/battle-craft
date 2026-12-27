@@ -281,13 +281,13 @@ window.BLD = (() => {
 
   // ---------- construction ----------
   const clamp = (v) => Math.max(0, Math.min(1, v));
-  const tierModel = (id, i, t) => { const b = new P3D.Model(), d = M[id]; slab(b, d, 1.5); d.make(b, i, t); if (PLUS[id]) PLUS[id](b, i, t); return b; };
+  const tierModel = (id, i, t) => { if (M[id].grow) return building(id, i - 1, i, 1, t); const b = new P3D.Model(), d = M[id]; slab(b, d, 1.5); d.make(b, i, t); if (PLUS[id]) PLUS[id](b, i, t); return b; };
   function slab(b, d, h) { const [w, l] = d.slab || [d.r * 2, d.r * 2]; if ((d.r > 8 && !d.prop) || d.slab) b.box('conc:panel', 0, 0, 0, w, l, h, { in: 0.4 }); }
   function crane(b, d, H, p) { const x = -d.r - 1, y = d.slab ? -8 : -d.r + 3, h = H + 9, a = 30 + 50 * Math.sin(p * 9), e = along(x, y, h - 2, a, 0, d.r * 1.3);
     b.box('haz:haz', x, y, 0, 2, 2, h); b.box('haz', ...along(x, y, h - 3, a, 0, d.r * 0.6), d.r * 2, 1.4, 1.4, { yaw: a }); b.box('dark', ...along(x, y, h - 5, a, 0, -4), 3, 3, 3, { yaw: a }); b.box('dark', e[0], e[1], h - 9, 0.7, 0.7, 7); b.box('gird', e[0], e[1], h - 10.5, 5, 1.6, 1.6, { yaw: a }); }
   // from: -1 builds from nothing, otherwise the tier being upgraded. p: 0-1 progress. Returns a model; .cut is the height being worked on.
   function building(id, from, to, p, t = 0) {
-    const d = M[id], full = tierModel(id, to, t); if (p >= 1) return full;
+    const d = M[id]; if (d.grow) { const b = new P3D.Model(), v = p >= 1 ? to + 1 : from + 1 + p; d.grow(b, v, t); b.cut = b.height() * 0.6; b.work = p < 1; b.plant = true; return b; } /* a plant (grove.js) */ const full = tierModel(id, to, t); if (p >= 1) return full;
     const b = new P3D.Model(), H = full.height(), [w, l] = d.slab || [d.r * 2, d.r * 2]; let news = full.prims;
     if (from < 0) {
       corners(1, (sx, sy) => b.box('haz:haz', sx * w / 2, sy * l / 2, 0, 1.4, 1.4, 4).light(sx * w / 2, sy * l / 2, 5, 'gA', 0.8));
@@ -318,7 +318,7 @@ window.BLD = (() => {
 
   // ---------- sprites ----------
   const FRAMES = 24, DIRS = 32, REST = 100, cache = new Map(), stage = new Map(), recent = new Map(), waiting = new Set();
-  const moving = (id) => /\bt\b/.test(M[id].make.toString().slice(12)); // models that use t have moving parts
+  const moving = (id) => !!M[id].sways || !!M[id].make && /\bt\b/.test(M[id].make.toString().slice(12)); // models that use t have moving parts
   const MOVES = Object.fromEntries(Object.keys(M).map((k) => [k, moving(k)]));
   const turns = (id, tier) => M[id].aim != null && tier >= M[id].aim;
   // The facing (degrees) that points from a building towards a spot dx, dy pixels away on the map. Undoes the slanted view.
@@ -340,7 +340,7 @@ window.BLD = (() => {
     }
     v = paint(...args); keep(v); return show(v);
   }
-  function paint(id, from, to, p, t, color) { const m = building(id, from, to, p, t), v = P3D.render(m, color); v.m = { lights: m.lights, smokes: m.smokes, cut: m.cut, work: m.work, dug: m.dug }; return v; }
+  function paint(id, from, to, p, t, color) { const m = building(id, from, to, p, t), v = P3D.render(m, color); v.m = { plant: m.plant, lights: m.lights, smokes: m.smokes, cut: m.cut, work: m.work, dug: m.dug }; return v; }
   const rgb = (c, a) => `rgba(${c.join()},${a})`;
   // Draws a building standing on (x, y), with its lights, smoke and welding sparks.
   function builder(color, f) { // the little four-rotor drone that welds
@@ -354,6 +354,7 @@ window.BLD = (() => {
     const dot = (X, Y, c, w = 1) => { g.fillStyle = c; g.fillRect(half(X), half(Y), w, w); };
     for (const l of m.lights) { const on = ((time + l.x * 0.13) / l.every) % 1; if (on > 0.55) continue; const [a, b] = P3D.project(l.x, l.y, l.z), c = P3D.GLOW[l.c]; for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) dot(x + a + i, y + b + j, rgb(c[1], 0.45)); dot(x + a, y + b, rgb(c[2], 1)); }
     for (const q of m.smokes) for (let k = 0; k < 6; k++) { const a = (time * 0.35 + k / 6 + q.x * 0.07) % 1, [u, w] = P3D.project(q.x, q.y, q.z), c = [[150, 145, 150], [130, 235, 110], [220, 220, 230]][q.c]; dot(x + u + a * 6 + Math.sin(a * 7 + k) * 1.5, y + w - a * 15, rgb(c, 0.5 * (1 - a)), a > 0.35 ? 3 : 2); }
+    if (work && m.plant) { for (let k = 0; k < 14; k++) { const a = (time * 0.45 + P3D.hash(k, 1, 3)) % 1, r = M[s.id].r, c = k * 2.4 + a * 3; dot(x + Math.cos(c) * r * 1.1 * (1 - a * 0.6), y + Math.sin(c) * r * 0.55 * (1 - a * 0.6) - a * (m.cut + 14), k % 3 ? `rgba(116,240,90,${0.9 * (1 - a)})` : `rgba(255,240,168,${1 - a})`, k % 4 ? 1 : 1.5); } return; } // light rises round something that grows
     if (work) for (let k = 0; k < 2; k++) { // builder drones circle the work, welding with a flickering beam
       const a = time * 0.9 + k * Math.PI, R = M[s.id].r * 0.75, [u, w] = P3D.project(Math.cos(a) * R, Math.sin(a) * R, m.cut + 9 + Math.sin(time * 3 + k) * 1.5), X = half(x + u), Y = half(y + w);
       if (Math.sin(time * 5 + k * 2) > -0.2) for (let j = 2; j < 9; j++) dot(X + (x - X) * j * 0.05, Y + j, j % 2 ? '#d8ffff' : '#4fdcff');
@@ -364,5 +365,7 @@ const v = builder(color, Math.floor(time * 20) % 3); g.drawImage(v.cv, X - v.ox,
   // The nine steps of a building's life, in order
   const STAGES = [['Marked out', -1, 0, 0.1], ['Foundation', -1, 0, 0.27], ['Frame', -1, 0, 0.5], ['Cladding', -1, 0, 0.76], ['tier', -1, 0, 1], ['Upgrading', 0, 1, 0.5], ['tier', 0, 1, 1], ['Upgrading', 1, 2, 0.5], ['tier', 1, 2, 1]]
     .map(([label, from, to, p]) => ({ label, from, to, p }));
-  return { ids: Object.keys(M).filter((k) => !M[k].prop), draw, sprite, paint, building, STAGES, size: (id) => M[id].r, turns, aimAt, turn };
+  const GROWTH = ['Seed', 'Sprout', 'Sapling', 'Young'], HATCH = ['Egg', 'Hatched', 'Half grown', 'Young'], label = (id, s) => (!M[id].grow || s.label === 'tier' ? s.label : s.label === 'Upgrading' ? 'Growing' : (M[id].bug ? HATCH : GROWTH)[STAGES.indexOf(s)]);
+  function join(more) { Object.assign(M, more); for (const k in more) MOVES[k] = moving(k); } // grove.js adds the Overgrowth's, swarm.js the Swarm's
+  return { get ids() { return Object.keys(M).filter((k) => !M[k].prop); }, join, label, plant: (id) => (M[id].grow ? (M[id].bug ? 'bug' : 'plant') : ''), draw, sprite, paint, building, STAGES, size: (id) => M[id].r, turns, aimAt, turn };
 })();

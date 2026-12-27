@@ -1,7 +1,7 @@
 // The Units page: each robot's body and top working separately, every direction, and a large view you can drive.
 'use strict';
 (async () => {
-  const $ = (id) => document.getElementById(id), C = (await (await fetch('/content.json')).json()).units, S = ['idle', 'move', 'attack', 'both', 'die'];
+  const $ = (id) => document.getElementById(id), C = (await (await fetch('/content.json')).json()).units, FORCES = { robots: 'Robots', overgrowth: 'The Overgrowth', swarm: 'The Swarm' }, S = ['idle', 'move', 'attack', 'both', 'die'];
   const color = () => SHARED.COLORS[+$('team').value], el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
   const names = (d) => ({ idle: 'Idle', move: 'Moving', attack: d.action || 'Attacking', both: 'Move + ' + (d.action || 'attack').toLowerCase(), die: 'Destroyed' });
   const W = 62, H = 62, DW = 45, DH = 54, rows = [], mouse = { cv: null, x: 0, y: 0 };
@@ -10,6 +10,11 @@
   const FINE = 2, size = (c, w, h) => { c.width = w * FINE; c.height = h * FINE; const g = c.getContext('2d'); g.scale(FINE, FINE); g.imageSmoothingEnabled = false; }; // canvas pixels per map unit
   const canvas = (w, h, z) => { const c = el('canvas'); c.style.width = w * z + 'px'; size(c, w, h); return c; };
   const feet = (id, h) => h - 14 + (UNITS.def[id].alt ? 4 : 0); // where the ground spot sits in a cell
+
+  // one tab for each force; the address remembers which (#swarm), so it can be shared and survives a refresh
+  const TABS = [...new Set(Object.values(C).map((d) => d.force))], tabs = {}, panels = {}, show = (k, focus) => { for (const q of TABS) { const on = q === k; tabs[q].setAttribute('aria-selected', on); tabs[q].tabIndex = on ? 0 : -1; panels[q].classList.toggle('hidden', !on); } if (focus) tabs[k].focus(); scrollTo(0, 0); }, go = (k, focus) => { history.replaceState(null, '', '#' + k); show(k, focus); }, pick = () => { const k = location.hash.slice(1); show(tabs[k] ? k : TABS[0]); };
+  for (const k of TABS) { const b = tabs[k] = el('button', 'tab', FORCES[k] || k), p = panels[k] = el('div'); b.id = 'tab-' + k; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'panel-' + k); b.onclick = () => go(k); p.id = 'panel-' + k; p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', b.id); $('tabs').append(b); $('rows').append(p); }
+  $('tabs').onkeydown = (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const i = TABS.findIndex((k) => tabs[k].getAttribute('aria-selected') === 'true'); go(TABS[(i + d + TABS.length) % TABS.length], true); }; addEventListener('hashchange', pick); pick();
 
   $('todoHead').classList.toggle('hidden', Object.keys(C).every((k) => UNITS.ids.includes(k)));
   Object.keys(C).forEach((k, i) => {
@@ -21,7 +26,7 @@
     S.forEach((s) => { const c = el('button', 'cap', names(d)[s]); c.onclick = () => open(k); caps.append(c); }); a.onclick = b.onclick = () => open(k);
     s1.append(a, caps); s2.append(b);
     rows.push({ k, n, dw, dh, box, a, b, turn, g: a.getContext('2d'), h: b.getContext('2d'), ga: TERRAIN.strip(W * 5, H, 100, i * 71), gb: TERRAIN.strip(dw * n, dh, 900, i * 83), on: false });
-    line.append(s1, info); box.append(head, line, s2); $('rows').append(box);
+    line.append(s1, info); box.append(head, line, s2); panels[d.force].append(box);
   });
   const seen = new IntersectionObserver((l) => l.forEach((e) => { for (const r of rows) if (r.box === e.target) r.on = e.isIntersecting; })); rows.forEach((r) => seen.observe(r.box));
 
@@ -29,7 +34,7 @@
   let big = null; const BW = 200, BH = 110, keys = {}, DRIVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
   function open(k) {
     big = { k, dead: 0, x: BW / 2, y: BH * 0.65, face: 100, aim: 100, trigger: false }; const z = Math.max(2, Math.floor(Math.min((innerWidth - 80) / BW, (innerHeight - 230) / BH)));
-    size($('bigCv'), BW, BH); $('bigCv').style.width = BW * z + 'px'; big.sky = TERRAIN.strip(BW, BH, 400, 600); $('bigName').textContent = C[k].name; $('split').textContent = UNITS.def[k].top ? '' : ' This one has no separate top: its whole body turns.';
+    size($('bigCv'), BW, BH); $('bigCv').style.width = BW * z + 'px'; big.sky = TERRAIN.strip(BW, BH, 400, 600); $('bigName').textContent = C[k].name; $('split').textContent = UNITS.def[k].top || UNITS.def[k].plant ? '' : ' This one has no separate top: its whole body turns.';
     $('big').classList.remove('hidden');
   }
   const close = () => { big = null; $('big').classList.add('hidden'); };

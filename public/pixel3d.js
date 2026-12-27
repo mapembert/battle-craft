@@ -19,6 +19,13 @@ window.P3D = (() => {
     cop: ramp('#13242a #1d3b3e #2b5753 #3f7768 #5f997f #8bbb99 #c0dcb8'),
     white: ramp('#2a3040 #4a5468 #717d90 #98a4b0 #bcc6ca #dbe1dd #f8f8ee'),
     soil: ramp('#1c1614 #2c221c #3f3126 #554332 #6d573f #86704f #a08a66'),
+    // living and once living things (creatures.js)
+    flesh: ramp('#1e1220 #37203a #55344f #774d60 #9b6c70 #c09482 #e6c9a6'), hide: ramp('#100d18 #1e1829 #30273d #473a52 #64526a #897485 #b8a4a4'), membrane: ramp('#1e1020 #381a38 #54284e #743c5e #96546c #b8747e #d69c98'), rot: ramp('#141b19 #27342d #405243 #60755c #869a74 #aebc90 #d9dfb8'), pale: ramp('#1c1d26 #353845 #565b66 #7b8286 #a1a9a2 #c5cbbd #e6e8d6'), gore: ramp('#240a10 #43121a #681c22 #8e2e2c #b24a3c #d2765c #ecab8c'), bone: ramp('#2c241e #524536 #7d6c50 #a8966e #ccbd90 #e6ddb6 #fbf6dc'),
+    shirt: ramp('#1c1a18 #35302a #544b3e #766a55 #988a6e #b8ab8c #d6ccb0'), jeans: ramp('#10141f #1b2333 #2a364b #3c4c64 #54667e #728398 #98a6b4'), gown: ramp('#232029 #403b48 #635d6b #89838e #afaab0 #d0ccce #ebe8e4'), hair: ramp('#0e0c10 #1a171b #282327 #393135 #4c4145 #62555a #7a6b70'), skin: ramp('#2a1a18 #4e2f28 #7a4a3a #a56c50 #c98f6a #e4b48c #f8dcb8'),
+    leaf: ramp('#0f1f18 #1a3522 #2a522a #437532 #6a9a3c #9cc252 #d6e88a'), vine: ramp('#141f16 #233820 #38552a #547536 #779648 #a2b868 #d2dc9c'), bark: ramp('#1a1312 #30221c #4a3528 #684c36 #886848 #aa8a62 #ceb48a'), moss: ramp('#1a2014 #2e3a20 #485a2c #66793a #87994c #aebb6c #d8dc9c'), thorn: ramp('#2a1a1c #50302c #80503c #ae7a50 #d4a872 #eed0a0 #fff0d0'), petal: ramp('#2a0f24 #521a40 #84285c #b84078 #e06a94 #f6a0b4 #ffd8d8'), stem: ramp('#28241f #4a4236 #746852 #a09070 #c6b792 #e2d6b6 #f8f0d8'), cap: ramp('#160e2a #2b1c4e #472f78 #6a4a9e #9270c0 #ba9cdc #e6d2f4'),
+    ash: ramp('#120b10 #22161c #38262c #523a3e #725454 #967670 #c4a698'), smoke: ramp('#17131c #28222e #3e3644 #5a505e #7a6e7a #a0949a #ccc2c0'), ember: ramp('#260b10 #481414 #742018 #a2341c #cc5626 #ec883c #ffc67c'), oil: ramp('#07070d #0b0b13 #12121d #1a1a29 #252539 #3a3a5c #8f94c4'), tar: ramp('#07070d #0f1019 #191a29 #28283f #43426a #7f82b0 #dce8f8'),
+    ink: ramp('#050507 #08080b #0b0b0f #0f0f14 #14141a #1c1c24 #2c2c36'), lady: ramp('#26080e #4e0f16 #82181c #b62a22 #dc4a2e #f47e4c #ffc49a'), wax: ramp('#2e1d10 #5a3a16 #8a5e20 #b88830 #dcb050 #f2d080 #fff0bc'), silk: ramp('#2a2832 #4c4a58 #74727e #9c9aa0 #c4c1be #e2dfd4 #faf8ec'), mud: ramp('#1e1416 #38241f #583a2a #7a5438 #9c724c #bc9468 #dcbc90'), paper: ramp('#29231f #4a4037 #6e6152 #928370 #b4a58e #d2c5ac #eee4cc'),
+    shell: ramp('#0b1820 #12303a #1a4e54 #25736c #3f9c84 #78c4a0 #c8ecca'), chitin: ramp('#0e0c14 #1a1722 #2a2532 #3e3744 #575060 #7b7484 #aaa4ae'), amber: ramp('#24110e #46200f #743814 #a4581c #cc8028 #ebb04c #ffe09a'), mantis: ramp('#13220f #244016 #3c621e #5e882a #88ac40 #b8d066 #e6f0a6'), wing: ramp('#37424c #55656f #788b92 #9db0b2 #c0d0cc #dde8e0 #f6fbf2'),
   };
   const GLOW = { gA: ['#c8661a', '#ffb43c', '#fff0a8'], gC: ['#1c7fb0', '#4fdcff', '#d8ffff'], gG: ['#2a8a34', '#74f05a', '#e4ffc0'], gR: ['#a01c28', '#ff4a3c', '#ffc8a0'], gV: ['#6a2cc0', '#b478ff', '#f0dcff'] };
   for (const k in GLOW) GLOW[k] = GLOW[k].map(hex);
@@ -59,7 +66,7 @@ window.P3D = (() => {
       const q = Math.max(r, r1) / Math.cos(Math.PI / n); return this._add(m, x, y, z, P, Math.hypot(q, h / 2), h / 2, h, { ...o, key: [r, r1, n].join('/') });
     }
     // half ellipsoid (o.full: the whole ball, z is then its centre)
-    dome(m, x, y, z, r, h = r, o = {}) { return this._add(m, x, y, z, o.full ? [] : [[0, 0, -1, 0]], Math.max(r, h), 0, h, { key: o.full }, { ell: [r, h] }); }
+    dome(m, x, y, z, r, h = r, o = {}) { return this._add(m, x, y, z, o.full ? [] : [[0, 0, -1, 0]], Math.max(r, h), 0, h, { key: o.full, yaw: o.yaw }, { ell: [r, h] }); }
     down() { this.prims[this.prims.length - 1].inside = true; return this; } // the last shape stands in the hole
     light(x, y, z, c, every = 1.6) { this.lights.push({ x, y, z, c, every }); return this; }
     smoke(x, y, z, c = 0) { this.smokes.push({ x, y, z, c }); return this; }
@@ -119,9 +126,13 @@ window.P3D = (() => {
     for (const q of p.planes) if (q !== pl && q.d - q.n[0] * x - q.n[1] * y - q.n[2] * z < 0.75) return true;
     return !flat && mod(Math.abs(pl.n[0]) > 0.6 ? v : u, 6) < 0.9;
   }
+  // a ladybug's dots, painted on: [towards the head, to either side, up], each as a direction from the middle of the shell. The seam only shows on a closed back (the big one)
+  const DOTS = [[0.62, 0.5], [0.05, 0.42], [-0.55, 0.36], [0.3, 0.84], [-0.3, 0.8], [-0.82, 0.5]].map(([a, b]) => [a, b, Math.sqrt(Math.max(0, 1 - a * a - b * b))]);
   function texture(p, pl, x, y, z, nz) { // returns a brightness offset, or a string: another ramp to use
     const [u, v, w] = local(p, x, y, z), side = p.ell || !pl || Math.abs(nz) < 0.7;
     const s = p.ell || (pl && pl.smooth) ? Math.atan2(v, u) * 8 : pl && Math.abs(pl.n[0] * p.ca + pl.n[1] * p.sa) > 0.6 ? v : u;
+    if (p.tex === 'mott') { const a = Math.sin(u * 1.5) * Math.sin(v * 1.35 + 1) + Math.sin(w * 1.25 + u * 0.4); return a > 0.85 ? -1.1 : a < -1.1 ? 0.55 : 0; } // blotchy skin
+    if (p.tex === 'dots') { const [r, h] = p.ell, a = u / r, b = Math.abs(v) / r, c = w / h; return DOTS.some((q) => q[0] * a + q[1] * b + q[2] * c > 0.98) || (r > 4 && Math.abs(v) < 0.24) ? 'ink' : 0; }
     if (LW < 1) switch (p.tex) { // double detail: thin seams with a bright edge, rivets, finer slats and lights
       case 'panel': { const a = side ? mod(w, 5) : mod(u, 6), b = side ? mod(s + (Math.floor(w / 5) & 1) * 3, 7) : mod(v, 6); if (a < LW || b < LW) return -1.1; if (a < 2 * LW || b < 2 * LW) return 0.45; return a >= 1.5 && a < 2 && b >= 1.5 && b < 2 ? 1.3 : 0; }
       case 'grill': return mod(side ? w : u, 1.5) < 0.6 ? -1.6 : 0.4;

@@ -4,22 +4,30 @@
 <body class="lab">
 <div class="wrap">
   <h1>Battle Craft test lab</h1>
+  <h2>Bots against bots</h2>
+  <p>Choose who fights and watch, with nothing hidden. In the game, <b>,</b> and <b>.</b> change the speed and <b>/</b> pauses.</p>
+  <form id="bots">
+    <div class="botRow"><label>Sides <select id="count"><option>2</option><option>3</option><option>4</option></select></label><label>Map <select id="map"></select></label><label>Speed <select id="speed"></select></label></div>
+    <div id="sides"></div>
+    <p id="why" role="status"></p>
+    <button id="go">Watch</button>
+  </form>
   <h2>Graphics</h2>
   <div class="cards">
     <a class="card" href="/buildings"><b>Buildings</b>Every building in the robot base, from a marked-out site through construction to its final upgrade.</a>
+    <a class="card" href="/buildings#overgrowth"><b>The Mother Tree and her grove</b>Every building of the Overgrowth, from a seed to its last and largest form.</a>
     <a class="card" href="/units"><b>Units</b>The robots, moving, aiming and shooting separately, from every direction. Drive one yourself.</a>
+    <a class="card" href="/units#overgrowth"><b>The Overgrowth's plants</b>All 13, from every direction.</a>
+    <a class="card" href="/buildings#swarm"><b>The Mound and its nests</b>Every building of the Swarm, from an egg to its last and largest form.</a>
+    <a class="card" href="/units#swarm"><b>The Swarm's insects</b>All 14, from the Ladybug to the Hive Mother.</a>
+    <a class="card" href="/creatures.html"><b>Opposing forces</b>Mutants, zombies, the Rusted, the Overgrowth, the Swarm, the Resistance, the Pit, the Tar and the Deep Drillers: five example units of each.</a>
     <div class="card soon"><b>Terrain</b>Not built yet.</div>
     <a class="card" href="/splash.html"><b>Home screens</b>Animated designs for the front page. Pick a favourite.</a>
     <a class="card" href="/effects"><b>Effects and sounds</b>Every weapon, hit and explosion. Click one to hear it.</a>
   </div>
-  <h2>Test games</h2>
-  <div class="cards" id="list"></div>
   <p><a href="/">Back to the game</a></p>
 </div>
-<script>
-fetch('/tests.json').then((r) => r.json()).then((l) => { for (const t of l) {
-  const a = document.createElement('a'), b = document.createElement('b'); a.className = 'card'; a.href = '/?test=' + encodeURIComponent(t.k); b.textContent = t.name; a.append(b, t.desc); document.getElementById('list').append(a);
-} });
-</script>
+<script src="shared.js"></script>
+<script src="test-lab.js"></script>
 </body>
 </html>

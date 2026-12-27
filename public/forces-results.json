@@ -1,0 +1,591 @@
+{
+ "sides": [
+  "robots",
+  "mutant",
+  "zombie",
+  "rusted",
+  "overgrowth",
+  "swarm",
+  "resistance",
+  "pit",
+  "tar",
+  "drillers"
+ ],
+ "stages": {
+  "Early": {
+   "robots": {
+    "mutant": -9,
+    "zombie": 40,
+    "rusted": 31,
+    "overgrowth": -11,
+    "swarm": -16,
+    "resistance": 18,
+    "tar": 3,
+    "pit": -9,
+    "drillers": -21
+   },
+   "mutant": {
+    "robots": 9,
+    "rusted": 17,
+    "zombie": -36,
+    "overgrowth": 10,
+    "swarm": 23,
+    "resistance": -2,
+    "pit": 9,
+    "tar": 1,
+    "drillers": 15
+   },
+   "zombie": {
+    "robots": -40,
+    "mutant": 36,
+    "rusted": -19,
+    "overgrowth": -2,
+    "swarm": -27,
+    "resistance": 27,
+    "pit": 32,
+    "tar": 29,
+    "drillers": -37
+   },
+   "rusted": {
+    "robots": -31,
+    "mutant": -17,
+    "zombie": 19,
+    "overgrowth": 2,
+    "swarm": -21,
+    "resistance": 11,
+    "pit": -7,
+    "tar": -11,
+    "drillers": -15
+   },
+   "overgrowth": {
+    "robots": 11,
+    "mutant": -10,
+    "zombie": 2,
+    "rusted": -2,
+    "swarm": 2,
+    "resistance": -16,
+    "pit": 4,
+    "tar": 9,
+    "drillers": 13
+   },
+   "swarm": {
+    "robots": 16,
+    "mutant": -23,
+    "zombie": 27,
+    "rusted": 21,
+    "overgrowth": -2,
+    "resistance": -9,
+    "pit": 5,
+    "tar": 9,
+    "drillers": 8
+   },
+   "resistance": {
+    "robots": -18,
+    "mutant": 2,
+    "zombie": -27,
+    "rusted": -11,
+    "overgrowth": 16,
+    "swarm": 9,
+    "pit": -22,
+    "tar": -3,
+    "drillers": -5
+   },
+   "pit": {
+    "robots": 9,
+    "mutant": -9,
+    "zombie": -32,
+    "rusted": 7,
+    "overgrowth": -4,
+    "swarm": -5,
+    "resistance": 22,
+    "tar": 8,
+    "drillers": 5
+   },
+   "tar": {
+    "robots": -3,
+    "mutant": -1,
+    "zombie": -29,
+    "rusted": 11,
+    "overgrowth": -9,
+    "swarm": -9,
+    "resistance": 3,
+    "pit": -8,
+    "drillers": -6
+   },
+   "drillers": {
+    "robots": 21,
+    "mutant": -15,
+    "zombie": 37,
+    "rusted": 15,
+    "overgrowth": -13,
+    "swarm": -8,
+    "resistance": 5,
+    "pit": -5,
+    "tar": 6
+   }
+  },
+  "Middle": {
+   "robots": {
+    "mutant": 21,
+    "zombie": -50,
+    "rusted": -1,
+    "overgrowth": -3,
+    "swarm": -2,
+    "resistance": 18,
+    "pit": 36,
+    "tar": -27,
+    "drillers": 10
+   },
+   "mutant": {
+    "robots": -21,
+    "zombie": 7,
+    "rusted": 1,
+    "overgrowth": -14,
+    "swarm": -13,
+    "resistance": -4,
+    "pit": -10,
+    "tar": 11,
+    "drillers": 11
+   },
+   "zombie": {
+    "robots": 50,
+    "mutant": -7,
+    "rusted": -59,
+    "overgrowth": 56,
+    "swarm": 35,
+    "resistance": -10,
+    "pit": -40,
+    "tar": -9,
+    "drillers": -39
+   },
+   "rusted": {
+    "robots": 1,
+    "mutant": -1,
+    "zombie": 59,
+    "overgrowth": -1,
+    "swarm": -16,
+    "resistance": -25,
+    "pit": 49,
+    "tar": -2,
+    "drillers": -6
+   },
+   "overgrowth": {
+    "robots": 3,
+    "mutant": 14,
+    "zombie": -56,
+    "rusted": 1,
+    "swarm": 11,
+    "resistance": 13,
+    "pit": 27,
+    "tar": -16,
+    "drillers": -4
+   },
+   "swarm": {
+    "robots": 2,
+    "mutant": 13,
+    "zombie": -35,
+    "rusted": 16,
+    "overgrowth": -11,
+    "resistance": -15,
+    "pit": -23,
+    "tar": 13,
+    "drillers": 18
+   },
+   "resistance": {
+    "robots": -18,
+    "mutant": 4,
+    "zombie": 10,
+    "rusted": 25,
+    "overgrowth": -13,
+    "swarm": 15,
+    "pit": -3,
+    "tar": -4,
+    "drillers": -11
+   },
+   "pit": {
+    "robots": -36,
+    "mutant": 10,
+    "zombie": 40,
+    "rusted": -49,
+    "overgrowth": -27,
+    "swarm": 23,
+    "resistance": 3,
+    "tar": 19,
+    "drillers": 13
+   },
+   "tar": {
+    "robots": 27,
+    "mutant": -11,
+    "zombie": 9,
+    "rusted": 2,
+    "overgrowth": 16,
+    "swarm": -13,
+    "resistance": 4,
+    "pit": -19,
+    "drillers": -1
+   },
+   "drillers": {
+    "robots": -10,
+    "mutant": -11,
+    "zombie": 39,
+    "rusted": 6,
+    "overgrowth": 4,
+    "swarm": -18,
+    "resistance": 11,
+    "pit": -13,
+    "tar": 1
+   }
+  },
+  "Late": {
+   "robots": {
+    "mutant": 23,
+    "rusted": 2,
+    "zombie": -39,
+    "overgrowth": -6,
+    "swarm": 16,
+    "resistance": 26,
+    "pit": 35,
+    "tar": -16,
+    "drillers": 1
+   },
+   "mutant": {
+    "robots": -23,
+    "rusted": 7,
+    "zombie": 13,
+    "overgrowth": -7,
+    "swarm": 2,
+    "resistance": 7,
+    "pit": -16,
+    "tar": 9,
+    "drillers": 29
+   },
+   "zombie": {
+    "robots": 39,
+    "mutant": -13,
+    "rusted": -50,
+    "overgrowth": 49,
+    "swarm": 13,
+    "resistance": -5,
+    "pit": 27,
+    "tar": -7,
+    "drillers": -35
+   },
+   "rusted": {
+    "robots": -2,
+    "mutant": -7,
+    "zombie": 50,
+    "overgrowth": 10,
+    "swarm": -32,
+    "resistance": -7,
+    "pit": -1,
+    "tar": 28,
+    "drillers": 5
+   },
+   "overgrowth": {
+    "robots": 6,
+    "mutant": 7,
+    "zombie": -49,
+    "rusted": -10,
+    "swarm": 0,
+    "resistance": 3,
+    "tar": -3,
+    "pit": 12,
+    "drillers": 3
+   },
+   "swarm": {
+    "robots": -16,
+    "mutant": -2,
+    "zombie": -13,
+    "rusted": 32,
+    "overgrowth": 0,
+    "resistance": -8,
+    "pit": -21,
+    "tar": 24,
+    "drillers": 25
+   },
+   "resistance": {
+    "robots": -26,
+    "mutant": -7,
+    "zombie": 5,
+    "rusted": 7,
+    "overgrowth": -3,
+    "swarm": 8,
+    "pit": 14,
+    "tar": -4,
+    "drillers": -14
+   },
+   "pit": {
+    "robots": -35,
+    "mutant": 16,
+    "zombie": -27,
+    "rusted": 1,
+    "overgrowth": -12,
+    "swarm": 21,
+    "resistance": -14,
+    "tar": 19,
+    "drillers": 40
+   },
+   "tar": {
+    "robots": 16,
+    "mutant": -9,
+    "zombie": 7,
+    "rusted": -28,
+    "overgrowth": 3,
+    "swarm": -24,
+    "resistance": 4,
+    "pit": -19,
+    "drillers": -7
+   },
+   "drillers": {
+    "robots": -1,
+    "mutant": -29,
+    "zombie": 35,
+    "rusted": -5,
+    "overgrowth": -3,
+    "swarm": -25,
+    "resistance": 14,
+    "pit": -40,
+    "tar": 7
+   }
+  }
+ },
+ "armies": {
+  "robots": {
+   "Early": {
+    "shield": 4,
+    "rifle": 8
+   },
+   "Middle": {
+    "tank": 2,
+    "rocket": 3,
+    "shield": 6,
+    "rifle": 10
+   },
+   "Late": {
+    "titan": 1,
+    "tank": 4,
+    "rocket": 6,
+    "shield": 9,
+    "rifle": 16
+   }
+  },
+  "mutant": {
+   "Early": {
+    "brute": 3,
+    "stalker": 6
+   },
+   "Middle": {
+    "spitter": 3,
+    "shrike": 2,
+    "brute": 4,
+    "stalker": 7
+   },
+   "Late": {
+    "behemoth": 1,
+    "spitter": 4,
+    "shrike": 5,
+    "brute": 7,
+    "stalker": 11
+   }
+  },
+  "zombie": {
+   "Early": {
+    "shambler": 16,
+    "crawler": 16
+   },
+   "Middle": {
+    "bloater": 4,
+    "howler": 4,
+    "shambler": 20,
+    "crawler": 20
+   },
+   "Late": {
+    "patchwork": 2,
+    "bloater": 6,
+    "howler": 6,
+    "shambler": 32,
+    "crawler": 32
+   }
+  },
+  "rusted": {
+   "Early": {
+    "hound": 8,
+    "husk": 10
+   },
+   "Middle": {
+    "carrier": 3,
+    "deadtank": 2,
+    "hound": 10,
+    "husk": 13
+   },
+   "Late": {
+    "colossus": 1,
+    "carrier": 4,
+    "deadtank": 5,
+    "hound": 17,
+    "husk": 22
+   }
+  },
+  "overgrowth": {
+   "Early": {
+    "snapper": 3,
+    "thornling": 9
+   },
+   "Middle": {
+    "sporecap": 3,
+    "strangler": 3,
+    "snapper": 4,
+    "thornling": 9
+   },
+   "Late": {
+    "oldroot": 1,
+    "sporecap": 5,
+    "strangler": 5,
+    "snapper": 7,
+    "thornling": 19
+   }
+  },
+  "swarm": {
+   "Early": {
+    "scarab": 4,
+    "centipede": 4
+   },
+   "Middle": {
+    "mantis": 3,
+    "hornet": 4,
+    "scarab": 5,
+    "centipede": 4
+   },
+   "Late": {
+    "queen": 1,
+    "mantis": 4,
+    "hornet": 7,
+    "scarab": 9,
+    "centipede": 10
+   }
+  },
+  "resistance": {
+   "Early": {
+    "bike": 5,
+    "rebel": 9
+   },
+   "Middle": {
+    "truck": 3,
+    "sapper": 4,
+    "bike": 6,
+    "rebel": 9
+   },
+   "Late": {
+    "hijack": 1,
+    "truck": 4,
+    "sapper": 7,
+    "bike": 13,
+    "rebel": 18
+   }
+  },
+  "pit": {
+   "Early": {
+    "warden": 3,
+    "imp": 7
+   },
+   "Middle": {
+    "gloomwing": 2,
+    "spirit": 2,
+    "warden": 4,
+    "imp": 9
+   },
+   "Late": {
+    "tyrant": 1,
+    "gloomwing": 3,
+    "spirit": 4,
+    "warden": 6,
+    "imp": 18
+   }
+  },
+  "tar": {
+   "Early": {
+    "grabber": 3,
+    "dripling": 8
+   },
+   "Middle": {
+    "gusher": 2,
+    "scrapcoat": 3,
+    "grabber": 4,
+    "dripling": 10
+   },
+   "Late": {
+    "deepwell": 1,
+    "gusher": 4,
+    "scrapcoat": 5,
+    "grabber": 6,
+    "dripling": 20
+   }
+  },
+  "drillers": {
+   "Early": {
+    "bore": 2,
+    "jackhammer": 8
+   },
+   "Middle": {
+    "crane": 2,
+    "hauler": 2,
+    "bore": 3,
+    "jackhammer": 10
+   },
+   "Late": {
+    "overburden": 1,
+    "crane": 4,
+    "hauler": 4,
+    "bore": 5,
+    "jackhammer": 15
+   }
+  }
+ },
+ "worth": {
+  "mutant": {
+   "Early": 12,
+   "Middle": 6,
+   "Late": 6
+  },
+  "zombie": {
+   "Early": 57,
+   "Middle": 17,
+   "Late": 29
+  },
+  "rusted": {
+   "Early": 0,
+   "Middle": 7,
+   "Late": 29
+  },
+  "overgrowth": {
+   "Early": 20,
+   "Middle": 6,
+   "Late": 4
+  },
+  "swarm": {
+   "Early": 0,
+   "Middle": 0,
+   "Late": 12
+  },
+  "resistance": {
+   "Early": 0,
+   "Middle": 5,
+   "Late": 7
+  },
+  "pit": {
+   "Early": 0,
+   "Middle": 0,
+   "Late": 12
+  },
+  "tar": {
+   "Early": 14,
+   "Middle": 22,
+   "Late": 20
+  },
+  "drillers": {
+   "Early": 29,
+   "Middle": 25,
+   "Late": 19
+  }
+ }
+}

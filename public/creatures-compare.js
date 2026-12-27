@@ -1,0 +1,25 @@
+// The Compare tab of /creatures.html: one table of every force against every other, from tools/sims/forces.js (real fights for equal money), with each force's power and a verdict.
+'use strict';
+window.COMPARE = (() => {
+  // the special power of each force as fought (tools/sims/powers.js), and what the fights leave out
+  const POWER = {
+    robots: ['Your robots', 'None in these fights', 'Repairs, missiles, bunkers'], mutant: ['Mutants', 'Heal by themselves', 'Growing stronger'], zombie: ['Zombies', 'The fallen get up once, unless blown apart', ''],
+    rusted: ['The Rusted', 'Plague Beacon takes over robots; small ones that fall near it rise as Rusted', ''], overgrowth: ['Overgrowth', 'Standing still, they root: more armour and range', ''], swarm: ['Swarm', 'The Hive Mother hatches beetles in battle', 'Tunnels'], resistance: ['Resistance', 'Sappers lay hidden mines', 'Stolen wrecks'],
+    pit: ['The Pit', 'The Forge Tyrant makes Imps in battle', 'Gates at oil wells'], tar: ['The Tar', 'Driplings crawl out of what is destroyed', 'Merging'], drillers: ['Deep Drillers', 'Mine faster: counted as 10% more army, an estimate', 'Digging through walls'],
+  };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }, sign = (v) => { const n = Math.round(v); return (n > 0 ? '+' : n < 0 ? '\u2212' : '') + Math.abs(n); };
+  const verdict = (v) => (v > 25 ? ['Too strong', 'up2'] : v > 12 ? ['A bit strong', 'up1'] : v < -25 ? ['Too weak', 'dn2'] : v < -12 ? ['A bit weak', 'dn1'] : ['Fair', 'even']), shade = (v) => (v > 40 ? 'up2' : v > 15 ? 'up1' : v < -40 ? 'dn2' : v < -15 ? 'dn1' : 'even');
+  async function show(box) {
+    let R; try { R = await (await fetch('forces-results.json')).json(); } catch (e) { box.append(el('p', '', 'No results yet. Run: node tools/sims/forces.js')); return; }
+    const stages = Object.keys(R.stages), mean = (l) => l.reduce((x, y) => x + y, 0) / l.length, score = (a, b, st) => mean((st === 'all' ? stages : [st]).map((k) => R.stages[k][a][b])), total = (a, st) => mean(R.sides.filter((b) => b !== a).map((b) => score(a, b, st)));
+    const head = el('div', 'bhead'), pick = el('select'), lab = el('label', '', 'Part of the match '), wrap = el('div', 'cmpwrap'), sum = el('p', 'cmpsum'); for (const [v, n] of [['all', 'Whole match'], ...stages.map((k) => [k, k])]) { const o = el('option', '', n); o.value = v; pick.append(o); } lab.append(pick); head.append(el('h2', '', 'Compare the forces'), lab);
+    const worth = (a, st) => { const w = R.worth[a]; return w ? sign(mean((st === 'all' ? stages : [st]).map((k) => w[k]))) : '\u2013'; };
+    const draw = () => {
+      const st = pick.value, t = el('table', 'cmp'), top = el('tr'), body = el('tbody'), th = el('thead'); t.append(el('caption', '', 'Read across: how the force on the left does against the one at the top.')); for (const h of ['Force', ...R.sides.map((s) => POWER[s][0]), 'Average', 'Verdict', 'Special power', 'Power is worth', 'Not in the fights']) { const c = el('th', '', h); c.scope = 'col'; top.append(c); } th.append(top);
+      for (const a of R.sides) { const r = el('tr'), n = el('th', '', POWER[a][0]), v = total(a, st), [w, c] = verdict(v); n.scope = 'row'; r.append(n); for (const b of R.sides) { if (a === b) { r.append(el('td', 'self', '\u2013')); continue; } const q = score(a, b, st), d = el('td', shade(q), sign(q)); d.title = `${POWER[a][0]} against ${POWER[b][0]}: ${stages.map((k) => k.toLowerCase() + ' ' + sign(R.stages[k][a][b])).join(', ')}`; r.append(d); } r.append(el('td', 'avg ' + c, sign(v)), el('td', 'say ' + c, w), el('td', 'txt', POWER[a][1]), el('td', '', worth(a, st)), el('td', 'txt dim', POWER[a][2] || '\u2013')); body.append(r); }
+      t.append(th, body); wrap.replaceChildren(t); const l = R.sides.map((s) => [POWER[s][0], total(s, st)]).sort((x, y) => y[1] - x[1]), off = l.filter(([, v]) => Math.abs(v) > 12), lo = l[l.length - 1]; sum.textContent = `Strongest: ${l[0][0]} (${sign(l[0][1])}). Weakest: ${lo[0]} (${sign(lo[1])}). ` + (off.length ? 'Needs a look: ' + off.map(([n]) => n).join(', ') + '.' : 'No force is too strong or too weak on average.');
+    }; pick.onchange = draw; draw();
+    box.append(head, sum, wrap, el('p', 'cmpnote', 'How to read it: 0 is an even fight. +30 means the force on the left wins and keeps 30% more of its army than the other does; \u221230 is the same the other way round. An average within 12 of zero counts as fair. "Power is worth" is how much a force\u2019s average would drop without its power; its health and damage are already set to make up for it. Point at a number to see early, middle and late.'), el('p', 'cmpnote', 'Where it comes from: armies of equal cost fighting in the real battle rules, from both sides and in three mixes of units. Your robots use the numbers in the game (Rifle, Shield, Rocket, Tank and Titan); the numbers of the others are proposals. Buildings, bases and real mining are not measured.'));
+  }
+  return { show };
+})();

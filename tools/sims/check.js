@@ -3,13 +3,13 @@
 'use strict';
 const fs = require('fs'), path = require('path'), { spawn, spawnSync, execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '../..'), KEEP = path.join(ROOT, 'logs/checked'), args = process.argv.slice(2).filter((a) => !a.startsWith('--')), plan = process.argv.includes('--plan'); if (process.argv.includes('--sound')) process.env.SOUND = '1'; if (process.argv.includes('--shots')) process.env.SHOTS = '1'; // the test browser is silent otherwise
-const RULES = ['move', 'fight', 'economy', 'build', 'follow', 'gaps', 'upgrade', 'tech', 'fog', 'bunker', 'silo', 'lifter', 'bots', 'siege', 'teams', 'server', 'rejoin', 'watch'], PAGES = ['game', 'units', 'siege', 'build', 'upgrade', 'labs', 'splash', 'effects', 'solo', 'arsenal', 'friends', 'candy'];
+const RULES = ['move', 'fight', 'economy', 'build', 'follow', 'gaps', 'upgrade', 'tech', 'fog', 'bunker', 'silo', 'lifter', 'bots', 'siege', 'teams', 'grove', 'swarm', 'server', 'rejoin', 'watch'], PAGES = ['game', 'units', 'siege', 'build', 'upgrade', 'labs', 'splash', 'effects', 'solo', 'arsenal', 'friends', 'candy'];
 const LONGEST = ['arsenal', 'effects', 'units', 'build', 'upgrade', 'game', 'splash', 'siege', 'solo', 'labs', 'friends', 'candy'], SLOW = ['server', 'rejoin', 'watch'], QUICK = RULES.filter((k) => !SLOW.includes(k)); // the quick rules take about 6 seconds together
 
 // Files that belong to one subject: which rules (r) and pages (p) they touch.
 const FILES = [
   [/^sim\.js$/, { r: QUICK }], [/^ai\.js$/, { r: ['bots', 'teams', 'watch'] }], [/^content\.js$|^content\/(buildings|rules)\.json$/, { r: QUICK }], [/^content\/units\.json$/, { r: QUICK }], [/^content\/maps\//, { r: ['move', 'bots', 'economy'], p: ['solo', 'candy'] }],
-  [/^(server|profiles)\.js$/, { r: ['server', 'rejoin', 'watch'], p: ['solo', 'friends'] }], [/^tests\.js$/, { r: ['server'], p: ['arsenal'] }], [/^public\/shared\.js$/, { r: [...QUICK, 'server'], p: ['game', 'build'] }],
+  [/^(server|profiles)\.js$/, { r: ['server', 'rejoin', 'watch'], p: ['solo', 'friends'] }], [/^tests\.js$/, { r: ['watch'] }], [/^tools\/sims\/scenes\.js$/, { r: ['move', 'fight'], p: ['arsenal'] }], [/^public\/shared\.js$/, { r: [...QUICK, 'server'], p: ['game', 'build'] }],
   [/^public\/(front\.js|index\.html)$/, { p: ['solo'] }], [/^public\/(splash.*|splash-lab\.js)$/, { p: ['splash', 'solo'] }], [/^public\/candy\.js$/, { p: ['candy', 'effects'] }], [/^public\/arcade\.js$/, { p: ['effects', 'solo'] }], [/^public\/(audio|music|effects|effects-lab)\.js$|^public\/effects\.html$/, { p: ['effects'] }],
   [/^public\/(units|units-lab)\.js$|^public\/units\.html$/, { p: ['units'] }], [/^public\/buildings/, { p: ['labs', 'build'] }], [/^public\/(pixel3d|pool|sprite-worker)\.js$/, { p: ['units', 'labs', 'game'] }], [/^public\/terrain\.js$/, { p: ['game'] }], [/^public\/(sprites\.js|style\.css)$/, { p: ['solo'] }], [/^public\/(lab\.css|test\.html)$/, { p: ['labs'] }],
 ];

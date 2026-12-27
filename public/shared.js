@@ -2,6 +2,7 @@
 'use strict';
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.SHARED = make(); })(typeof self !== 'undefined' ? self : this, () => {
   const TICK = 30;          // simulation steps per second
+  const SPEEDS = [0, 0.5, 1, 2, 4, 8, 16]; // how fast a game can run; 0 is paused
   const SNAP_EVERY = 2;     // a snapshot every N steps (15 per second)
   const TILE = 16;          // pixels per map tile, before the screen is scaled up
   const MAX_PLAYERS = 4;
@@ -39,5 +40,5 @@
     s.ok = s.cells.every((c) => c.ok); return s;
   }
 
-  return { LIP, foot, NODE, SQ, span, snap, plot, TICK, SNAP_EVERY, TILE, MAX_PLAYERS, COLORS, TILES, parseMap };
+  return { LIP, foot, NODE, SQ, span, snap, plot, TICK, SPEEDS, SNAP_EVERY, TILE, MAX_PLAYERS, COLORS, TILES, parseMap };
 });

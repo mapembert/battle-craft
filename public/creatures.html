@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Craft: opposing forces</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body class="lab">
+<header>
+  <a href="/test">&larr; Test lab</a><h1>Opposing forces</h1>
+  <label>Team <select id="team"><option value="0">Blue</option><option value="1">Red</option><option value="2">Green</option><option value="3">Gold</option></select></label>
+  <label>Lower strips <select id="strip"><option value="move">Moving</option><option value="attack">Attacking</option><option value="idle">Standing</option></select></label>
+  <div id="tabs" role="tablist" aria-label="Forces"></div>
+</header>
+<p>Examples only: none of these are in the game yet, and the special tricks are ideas. <b>Point at one</b> and it turns to face the mouse. Below each is every direction.</p>
+<main id="rows"></main>
+<script src="shared.js"></script>
+<script src="pixel3d.js"></script>
+<script src="terrain.js"></script>
+<script src="buildings.js"></script>
+<script src="pool.js"></script>
+<script src="units.js"></script>
+<script src="creatures.js"></script>
+<script src="creatures-more.js"></script>
+<script src="creatures-deep.js"></script>
+<script src="creatures-compare.js"></script>
+<script src="creatures-lab.js"></script>
+</body>
+</html>

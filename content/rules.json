@@ -1,5 +1,5 @@
 {
-  "_doc": "Rules shared by every map. startUnits: what each player begins with. economy: what each player starts with, how many robots a building can have waiting, what a worker carries, seconds to dig it out, and how much a seam or well holds. range: pixels in one unit of weapon range. sight: how near an enemy must be for a free robot to go after it. leash: how far it will chase. view: how far robots and buildings see, unless they have their own. maxBandwidth: the most anyone can have. research: done at one building, level by level. missile: built in a silo; mark: seconds a Cipher needs to mark the target, flight: seconds from launch to landing, blast: [pixels from the middle, damage] from the inside out, to friends too.",
+  "_doc": "Rules shared by every map. forces: the sides a player can choose. startUnits: what each begins with; regrow: its buildings heal this share of their health a second once they haven't been hit for `after` seconds; research: its own names for the research. economy: what each player starts with, how many robots a building can have waiting, what a worker carries, seconds to dig it out, and how much a seam or well holds. range: pixels in one unit of weapon range. sight: how near an enemy must be for a free robot to go after it. leash: how far it will chase. view: how far robots and buildings see, unless they have their own. maxBandwidth: the most anyone can have. research: done at one building, level by level. missile: built in a silo; mark: seconds a Cipher needs to mark the target, flight: seconds from launch to landing, blast: [pixels from the middle, damage] from the inside out, to friends too.",
   "range": 70,
   "sight": 130,
   "leash": 240,
@@ -17,9 +17,10 @@
       "oil": 2500
     }
   },
-  "startUnits": {
-    "worker": 6,
-    "rifle": 4
+  "forces": {
+    "robots": {"name": "Robots", "does": "Guns, tanks and a Doomsday missile.", "startUnits": {"worker": 6, "rifle": 4}},
+    "overgrowth": {"name": "The Overgrowth", "does": "Plants. They fight close up, take root when they stand still (tougher, with more reach), and their buildings heal by themselves.", "startUnits": {"sprig": 6, "thornling": 4}, "regrow": {"after": 10, "share": 0.005}, "research": {"weapons": {"name": "Thorns", "does": "All your plants do 10% more damage a level."}, "armour": {"name": "Bark", "does": "All your plants take 1 less damage from each hit a level."}}},
+    "swarm": {"name": "The Swarm", "does": "Insects. Fast, cheap and many: small ones hatch in pairs, the Reaper Mantis waits unseen, and the Hive Mother lays eggs in battle.", "startUnits": {"ladybug": 6, "nipper": 8}, "research": {"weapons": {"name": "Jaws", "does": "All your insects do 10% more damage a level."}, "armour": {"name": "Shells", "does": "All your insects take 1 less damage from each hit a level."}}}
   },
   "missile": {"at": "silo", "name": "Doomsday Missile", "does": "One enormous blast. Select a Cipher and use its Tag Laser (M) to choose where.", "ore": 200, "oil": 200, "time": 75, "mark": 8, "flight": 4, "blast": [[50, 600], [90, 300], [130, 150]]},
   "view": 165,
