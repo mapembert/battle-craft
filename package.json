@@ -1,6 +1,6 @@
 {
   "name": "battle-craft",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Battle Craft: a pixel-art real-time strategy game in the browser",
   "main": "server.js",
